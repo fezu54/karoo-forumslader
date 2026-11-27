@@ -39,20 +39,25 @@ class RouteEnergyForecaster(
         upcomingClimbs: List<ClimbSegment>,
         riderProfiles: Map<Int, GradientProfile>,
         currentConsumerPowerWatts: Float,
-        headwindSpeedMs: Float?
-    ): RouteEnergyForecast = when {
-        upcomingClimbs.isNotEmpty() -> forecastWithClimbs(
-            currentLevelPct,
-            routeRemainingKm,
-            upcomingClimbs,
-            riderProfiles,
-            currentConsumerPowerWatts,
-            headwindSpeedMs
-        )
-        else -> forecastFromElevation(
-            routeRemainingKm,
-            upcomingElevationMeters
-        )
+        headwindSpeedMs: Float?,
+        batteryCapacityWh: Float = this.batteryCapacityWh
+    ): RouteEnergyForecast {
+        val effectiveCapacityWh = batteryCapacityWh.takeIf { it.isFinite() && it > 0f } ?: this.batteryCapacityWh
+        return when {
+            upcomingClimbs.isNotEmpty() -> forecastWithClimbs(
+                currentLevelPct,
+                routeRemainingKm,
+                upcomingClimbs,
+                riderProfiles,
+                currentConsumerPowerWatts,
+                headwindSpeedMs,
+                effectiveCapacityWh
+            )
+            else -> forecastFromElevation(
+                routeRemainingKm,
+                upcomingElevationMeters
+            )
+        }
     }
 
     private fun forecastWithClimbs(
@@ -61,7 +66,8 @@ class RouteEnergyForecaster(
         upcomingClimbs: List<ClimbSegment>,
         riderProfiles: Map<Int, GradientProfile>,
         currentConsumerPowerWatts: Float,
-        headwindSpeedMs: Float?
+        headwindSpeedMs: Float?,
+        effectiveCapacityWh: Float
     ): RouteEnergyForecast {
         val totalClimbKm = (upcomingClimbs.sumOf { it.lengthMeters } / METERS_PER_KM).toFloat()
         val nonClimbFraction = resolveNonClimbFraction(routeRemainingKm, totalClimbKm)
@@ -74,10 +80,17 @@ class RouteEnergyForecaster(
                 upcomingClimbs,
                 riderProfiles,
                 currentConsumerPowerWatts,
-                headwindSpeedMs
+                headwindSpeedMs,
+                effectiveCapacityWh
             )
             else -> upcomingClimbs.fold(0f) { acc, climb ->
-                acc + calculateClimbDrainPct(climb, riderProfiles, currentConsumerPowerWatts, headwindSpeedMs)
+                acc + calculateClimbDrainPct(
+                    climb,
+                    riderProfiles,
+                    currentConsumerPowerWatts,
+                    headwindSpeedMs,
+                    effectiveCapacityWh
+                )
             } to totalClimbKm
         }
 
@@ -94,13 +107,15 @@ class RouteEnergyForecaster(
         upcomingClimbs: List<ClimbSegment>,
         riderProfiles: Map<Int, GradientProfile>,
         currentConsumerPowerWatts: Float,
-        headwindSpeedMs: Float?
+        headwindSpeedMs: Float?,
+        effectiveCapacityWh: Float
     ): Pair<Float, Float> {
         val sortedClimbs = upcomingClimbs.sortedBy { it.startDistanceMeters }
         val recoveryPctPerKm = calculateFlatRecoveryPctPerKm(
             riderProfiles,
             currentConsumerPowerWatts,
-            headwindSpeedMs
+            headwindSpeedMs,
+            effectiveCapacityWh
         )
 
         var simulatedLevelPct = currentLevelPct
@@ -126,7 +141,8 @@ class RouteEnergyForecaster(
                 climb,
                 riderProfiles,
                 currentConsumerPowerWatts,
-                headwindSpeedMs
+                headwindSpeedMs,
+                effectiveCapacityWh
             )
             accumulatedClimbKm += (climb.lengthMeters / METERS_PER_KM).toFloat()
             simulatedLevelPct -= climbDrainPct
@@ -145,7 +161,8 @@ class RouteEnergyForecaster(
         climb: ClimbSegment,
         riderProfiles: Map<Int, GradientProfile>,
         currentConsumerPowerWatts: Float,
-        headwindSpeedMs: Float?
+        headwindSpeedMs: Float?,
+        effectiveCapacityWh: Float
     ): Float {
         val bucket = GradientProfile.bucketFor(climb.gradientPct)
         val baseProfile = riderProfiles[bucket]
@@ -158,13 +175,14 @@ class RouteEnergyForecaster(
             dynamoPowerCurve,
             currentConsumerPowerWatts
         )
-        return if (netBalanceWh < 0f) (-netBalanceWh / batteryCapacityWh) * PERCENT_SCALE else 0f
+        return if (netBalanceWh < 0f) (-netBalanceWh / effectiveCapacityWh) * PERCENT_SCALE else 0f
     }
 
     private fun calculateFlatRecoveryPctPerKm(
         riderProfiles: Map<Int, GradientProfile>,
         currentConsumerPowerWatts: Float,
-        headwindSpeedMs: Float?
+        headwindSpeedMs: Float?,
+        effectiveCapacityWh: Float
     ): Float {
         val baseFlat = riderProfiles[0] ?: GradientProfile.defaultFor(0)
         val effectiveFlat = headwindSpeedMs?.let { baseFlat.adjustedForHeadwind(it) } ?: baseFlat
@@ -175,7 +193,7 @@ class RouteEnergyForecaster(
 
         val speedKmh = effectiveFlat.speedMetersPerSecond.coerceAtLeast(MIN_FLAT_SPEED_MS) * MS_TO_KMH
         val whRecoveredPerKm = netSurplusWatts / speedKmh
-        return (whRecoveredPerKm / batteryCapacityWh) * PERCENT_SCALE
+        return (whRecoveredPerKm / effectiveCapacityWh) * PERCENT_SCALE
     }
 
     private fun resolveNonClimbFraction(routeRemainingKm: Float?, totalClimbKm: Float): Float =
