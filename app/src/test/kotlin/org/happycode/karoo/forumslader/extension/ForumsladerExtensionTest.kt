@@ -13,10 +13,13 @@ import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.os.ParcelUuid
 import android.util.Log
+import io.hammerhead.karooext.KarooSystemService
 import io.hammerhead.karooext.internal.Emitter
 import io.hammerhead.karooext.models.Device
 import io.hammerhead.karooext.models.DeviceEvent
 import io.hammerhead.karooext.models.FitEffect
+import io.hammerhead.karooext.models.ReleaseBluetooth
+import io.hammerhead.karooext.models.RequestBluetooth
 import io.kotest.core.spec.style.ShouldSpec
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
@@ -27,6 +30,7 @@ import io.mockk.slot
 import io.mockk.spyk
 import io.mockk.unmockkAll
 import io.mockk.verify
+import io.mockk.verifyOrder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -71,7 +75,10 @@ class ForumsladerExtensionTest : ShouldSpec({
     fun createTestExtension(
         adapter: ForumsladerKarooAdapter = mockk(relaxed = true),
         bluetoothStateFlow: Flow<Boolean> = flowOf(true),
-        scope: CoroutineScope = CoroutineScope(UnconfinedTestDispatcher())
+        scope: CoroutineScope = CoroutineScope(UnconfinedTestDispatcher()),
+        karooSystem: KarooSystemService = mockk(relaxed = true),
+        karooSystemFactory: (Context) -> KarooSystemService = { karooSystem },
+        scanIdGenerator: () -> String = { "test-scan-id" },
     ): ForumsladerExtension = ForumsladerExtension(
         adapterFactory = { _, address, name ->
             adapter.apply {
@@ -85,7 +92,9 @@ class ForumsladerExtensionTest : ShouldSpec({
         },
         defaultScope = scope,
         scanSettingsFactory = { mockk(relaxed = true) },
-        bluetoothStateFlowFactory = { bluetoothStateFlow }
+        bluetoothStateFlowFactory = { bluetoothStateFlow },
+        karooSystemFactory = karooSystemFactory,
+        scanIdGenerator = scanIdGenerator,
     )
 
     fun setupScanningEnvironment(
@@ -325,5 +334,180 @@ class ForumsladerExtensionTest : ShouldSpec({
 
         // then
         verify(exactly = 1) { scanner.stopScan(any<ScanCallback>()) }
+    }
+
+    should("request Bluetooth lease during BLE scan and release it when scan is cancelled") {
+        // given
+        val karooSystem = mockk<KarooSystemService>(relaxed = true) {
+            every { connect(any()) } answers {
+                firstArg<(Boolean) -> Unit>().invoke(true)
+            }
+        }
+        var capturedContext: Context? = null
+        val spyExtension = spyk(
+            createTestExtension(
+                karooSystemFactory = { ctx ->
+                    capturedContext = ctx
+                    karooSystem
+                },
+                scanIdGenerator = { "1" },
+            )
+        )
+        setupMockExtension(spyExtension)
+        val bluetoothManager = mockk<BluetoothManager>()
+        val bluetoothAdapter = mockk<BluetoothAdapter>()
+        val scanner = mockk<BluetoothLeScanner>(relaxed = true)
+        val emitter = mockk<Emitter<Device>>(relaxed = true)
+        val cancelSlot = slot<() -> Unit>()
+
+        every { spyExtension.checkSelfPermission(any()) } returns PackageManager.PERMISSION_GRANTED
+        every { spyExtension.getSystemService(BluetoothManager::class.java) } returns bluetoothManager
+        every { spyExtension.getSystemService(LocationManager::class.java) } returns null
+        every { bluetoothManager.adapter } returns bluetoothAdapter
+        every { bluetoothAdapter.isEnabled } returns true
+        every { bluetoothAdapter.bluetoothLeScanner } returns scanner
+        every { emitter.setCancellable(capture(cancelSlot)) } returns Unit
+
+        // when
+        spyExtension.startScan(emitter)
+
+        // then
+        capturedContext shouldBe spyExtension.applicationContext
+        verify(exactly = 1) { karooSystem.dispatch(RequestBluetooth("karoo-forumslader:scan:1")) }
+
+        // when
+        cancelSlot.captured()
+
+        // then
+        verifyOrder {
+            karooSystem.dispatch(ReleaseBluetooth("karoo-forumslader:scan:1"))
+            karooSystem.disconnect()
+        }
+    }
+
+    should("use distinct Bluetooth lease resource IDs for concurrent scans") {
+        // given
+        val karooSystem1 = mockk<KarooSystemService>(relaxed = true) {
+            every { connect(any()) } answers {
+                firstArg<(Boolean) -> Unit>().invoke(true)
+            }
+        }
+        val karooSystem2 = mockk<KarooSystemService>(relaxed = true) {
+            every { connect(any()) } answers {
+                firstArg<(Boolean) -> Unit>().invoke(true)
+            }
+        }
+        val karooSystems = ArrayDeque(listOf(karooSystem1, karooSystem2))
+        val scanIds = ArrayDeque(listOf("1", "2"))
+        val spyExtension = spyk(
+            createTestExtension(
+                karooSystemFactory = { karooSystems.removeFirst() },
+                scanIdGenerator = { scanIds.removeFirst() },
+            )
+        )
+        setupMockExtension(spyExtension)
+        val bluetoothManager = mockk<BluetoothManager>()
+        val bluetoothAdapter = mockk<BluetoothAdapter>()
+        val scanner = mockk<BluetoothLeScanner>(relaxed = true)
+        val emitter1 = mockk<Emitter<Device>>(relaxed = true)
+        val emitter2 = mockk<Emitter<Device>>(relaxed = true)
+        val cancelSlot1 = slot<() -> Unit>()
+        val cancelSlot2 = slot<() -> Unit>()
+
+        every { spyExtension.checkSelfPermission(any()) } returns PackageManager.PERMISSION_GRANTED
+        every { spyExtension.getSystemService(BluetoothManager::class.java) } returns bluetoothManager
+        every { spyExtension.getSystemService(LocationManager::class.java) } returns null
+        every { bluetoothManager.adapter } returns bluetoothAdapter
+        every { bluetoothAdapter.isEnabled } returns true
+        every { bluetoothAdapter.bluetoothLeScanner } returns scanner
+        every { emitter1.setCancellable(capture(cancelSlot1)) } returns Unit
+        every { emitter2.setCancellable(capture(cancelSlot2)) } returns Unit
+
+        // when
+        spyExtension.startScan(emitter1)
+        spyExtension.startScan(emitter2)
+
+        // then
+        verify(exactly = 1) { karooSystem1.dispatch(RequestBluetooth("karoo-forumslader:scan:1")) }
+        verify(exactly = 1) { karooSystem2.dispatch(RequestBluetooth("karoo-forumslader:scan:2")) }
+
+        // when
+        cancelSlot1.captured()
+
+        // then
+        verifyOrder {
+            karooSystem1.dispatch(ReleaseBluetooth("karoo-forumslader:scan:1"))
+            karooSystem1.disconnect()
+        }
+        verify(exactly = 0) { karooSystem2.dispatch(ofType<ReleaseBluetooth>()) }
+    }
+
+    should("not request Bluetooth lease during scan when Karoo system fails to connect") {
+        // given
+        val karooSystem = mockk<KarooSystemService>(relaxed = true) {
+            every { connect(any()) } answers {
+                firstArg<(Boolean) -> Unit>().invoke(false)
+            }
+        }
+        val spyExtension = spyk(createTestExtension(karooSystem = karooSystem))
+        setupMockExtension(spyExtension)
+        val bluetoothManager = mockk<BluetoothManager>()
+        val bluetoothAdapter = mockk<BluetoothAdapter>()
+        val scanner = mockk<BluetoothLeScanner>(relaxed = true)
+        val emitter = mockk<Emitter<Device>>(relaxed = true)
+        val cancelSlot = slot<() -> Unit>()
+
+        every { spyExtension.checkSelfPermission(any()) } returns PackageManager.PERMISSION_GRANTED
+        every { spyExtension.getSystemService(BluetoothManager::class.java) } returns bluetoothManager
+        every { spyExtension.getSystemService(LocationManager::class.java) } returns null
+        every { bluetoothManager.adapter } returns bluetoothAdapter
+        every { bluetoothAdapter.isEnabled } returns true
+        every { bluetoothAdapter.bluetoothLeScanner } returns scanner
+        every { emitter.setCancellable(capture(cancelSlot)) } returns Unit
+
+        // when
+        spyExtension.startScan(emitter)
+
+        // then
+        verify(exactly = 0) { karooSystem.dispatch(ofType<RequestBluetooth>()) }
+
+        // when
+        cancelSlot.captured()
+
+        // then
+        verify(exactly = 0) { karooSystem.dispatch(ofType<ReleaseBluetooth>()) }
+        verify(exactly = 1) { karooSystem.disconnect() }
+    }
+
+    should("not request Bluetooth lease when scan Karoo system connects after scan cancellation") {
+        // given
+        val connectCallbackSlot = slot<(Boolean) -> Unit>()
+        val karooSystem = mockk<KarooSystemService>(relaxed = true) {
+            every { connect(capture(connectCallbackSlot)) } returns Unit
+        }
+        val spyExtension = spyk(createTestExtension(karooSystem = karooSystem))
+        setupMockExtension(spyExtension)
+        val bluetoothManager = mockk<BluetoothManager>()
+        val bluetoothAdapter = mockk<BluetoothAdapter>()
+        val scanner = mockk<BluetoothLeScanner>(relaxed = true)
+        val emitter = mockk<Emitter<Device>>(relaxed = true)
+        val cancelSlot = slot<() -> Unit>()
+
+        every { spyExtension.checkSelfPermission(any()) } returns PackageManager.PERMISSION_GRANTED
+        every { spyExtension.getSystemService(BluetoothManager::class.java) } returns bluetoothManager
+        every { spyExtension.getSystemService(LocationManager::class.java) } returns null
+        every { bluetoothManager.adapter } returns bluetoothAdapter
+        every { bluetoothAdapter.isEnabled } returns true
+        every { bluetoothAdapter.bluetoothLeScanner } returns scanner
+        every { emitter.setCancellable(capture(cancelSlot)) } returns Unit
+
+        // when
+        spyExtension.startScan(emitter)
+        cancelSlot.captured()
+        connectCallbackSlot.captured(true)
+
+        // then
+        verify(exactly = 0) { karooSystem.dispatch(ofType<RequestBluetooth>()) }
+        verify(exactly = 0) { karooSystem.dispatch(ofType<ReleaseBluetooth>()) }
     }
 })
