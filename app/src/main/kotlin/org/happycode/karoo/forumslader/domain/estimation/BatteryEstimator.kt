@@ -19,7 +19,9 @@ class BatteryEstimator(
     initialDischargeRate: Float? = DEFAULT_DISCHARGE_RATE,
     dischargeRateStore: DischargeRateStore = DischargeRateStore {},
     batteryCapacityWh: Float = DEFAULT_BATTERY_CAPACITY_WH,
-    dynamoPowerCurve: DynamoPowerCurve = DynamoPowerCurve()
+    dynamoPowerCurve: DynamoPowerCurve = DynamoPowerCurve(),
+    initialFullChargeCapacityMah: Int? = null,
+    private val batteryCapacityStore: BatteryCapacityStore = BatteryCapacityStore {}
 ) {
     private val dischargeWindow = DischargeWindow(
         windowMeters = windowMeters,
@@ -49,6 +51,10 @@ class BatteryEstimator(
     private var routeRemainingKm: Float? = null
     private var upcomingElevationMeters: Double? = null
     private var headwindSpeedMs: Float? = null
+    private var lastPersistedCapacityMah: Int? =
+        initialFullChargeCapacityMah?.takeIf(BatteryCapacity::isCredibleMah)
+    private var currentBatteryCapacityWh: Float =
+        BatteryCapacity.toCredibleWh(lastPersistedCapacityMah) ?: batteryCapacityWh
 
     fun onUpcomingClimbs(climbs: List<ClimbSegment>) {
         upcomingClimbs = climbs
@@ -64,6 +70,7 @@ class BatteryEstimator(
     }
 
     fun onMetrics(metrics: ForumsladerMetrics) {
+        updateDynamicCapacity(metrics.power.fullChargeCapacityMah)
         val currentLevel = metrics.power.batteryLevelPercentage ?: return
         val currentState = metrics.power.chargeState
 
@@ -100,7 +107,8 @@ class BatteryEstimator(
             upcomingClimbs = upcomingClimbs,
             riderProfiles = riderProfiles,
             currentConsumerPowerWatts = currentConsumerPowerWatts,
-            headwindSpeedMs = headwindSpeedMs
+            headwindSpeedMs = headwindSpeedMs,
+            batteryCapacityWh = currentBatteryCapacityWh
         )
         val effectiveRate = calculateEffectiveRate(
             baseRate = dischargeWindow.lastDischargeRate,
@@ -144,10 +152,20 @@ class BatteryEstimator(
                 currentPowerWatts = currentConsumerPowerWatts,
                 baselinePowerWatts = dischargeWindow.baselineConsumerPowerWatts,
                 speedMetersPerSecond = lastSpeedMetersPerSecond,
-                baseRatePctPerKm = rate
+                baseRatePctPerKm = rate,
+                batteryCapacityWh = currentBatteryCapacityWh
             )
             (rate + headwindPenalty + consumerDelta).coerceIn(minCredibleDischargeRate, maxCredibleDischargeRate)
         }
+
+    private fun updateDynamicCapacity(capacityMah: Int?) {
+        val credibleMah = capacityMah?.takeIf(BatteryCapacity::isCredibleMah) ?: return
+        currentBatteryCapacityWh = BatteryCapacity.toWh(credibleMah)
+        if (credibleMah != lastPersistedCapacityMah) {
+            lastPersistedCapacityMah = credibleMah
+            batteryCapacityStore.saveCapacityMah(credibleMah)
+        }
+    }
 
     companion object {
         const val DEFAULT_DISCHARGE_RATE = 1.0f

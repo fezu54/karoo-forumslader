@@ -402,13 +402,27 @@ class ForumsladerParserTest : ShouldSpec({
     }
 
     listOf(
-        "0x200" to ChargeState.STANDBY,
-        "0x100" to ChargeState.FULL,
-        "0x8000" to ChargeState.DISCHARGING
-    ).forEach { (status, expectedState) ->
-        should("handle FL6 status bitmask $status and charge states") {
+        Triple("0x200", 0, ChargeState.STANDBY),
+        Triple("0x200", -150, ChargeState.STANDBY),
+        Triple("0x100", 0, ChargeState.FULL),
+        Triple("0x100", -150, ChargeState.FULL),
+        Triple("0x100", 150, ChargeState.FULL),
+        Triple("0x0", -16, ChargeState.DISCHARGING),
+        Triple("0x0", -15, ChargeState.STANDBY),
+        Triple("0x0", 15, ChargeState.STANDBY),
+        Triple("0x0", 16, ChargeState.CHARGING),
+        Triple("0x8000", -150, ChargeState.DISCHARGING),
+        Triple("0x8000", -16, ChargeState.DISCHARGING),
+        Triple("0x8000", -15, ChargeState.STANDBY),
+        Triple("0x8000", -4, ChargeState.STANDBY),
+        Triple("0x8000", 0, ChargeState.STANDBY),
+        Triple("0x8000", 15, ChargeState.STANDBY),
+        Triple("0x8000", 16, ChargeState.CHARGING),
+        Triple("0x8000", 150, ChargeState.CHARGING)
+    ).forEach { (status, currentMa, expectedState) ->
+        should("handle FL6 status bitmask $status with ${currentMa}mA as $expectedState") {
             // given
-            val payload = $$"$FL6,$$status,0,0,4000,4000,4000,0,0,0,0,0,0"
+            val payload = $$"$FL6,$$status,0,0,4000,4000,4000,$$currentMa,0,0,0,0,0"
 
             // when
             val result = parser.processIncomingBytes(payload.toFrameBytes()).shouldNotBeNull()
@@ -445,13 +459,26 @@ class ForumsladerParserTest : ShouldSpec({
 
     should("handle FL6 status as hex if not starting with 0x when processIncomingBytes is called") {
         // given
-        val payload = $$"$FL6,8000,0,0,4000,4000,4000,0,0,0,0,0,0"
+        val payload = $$"$FL6,8000,0,0,4000,4000,4000,-150,0,0,0,0,0"
 
         // when
         val result = parser.processIncomingBytes(payload.toFrameBytes()).shouldNotBeNull()
 
         // then
+        result.power.statusMask shouldBe 0x8000
         result.power.chargeState shouldBe ChargeState.DISCHARGING
+    }
+
+    should("treat FL5 quiescent discharge within deadband as standby when 0x8000 bit is set") {
+        // given: -4 mA standby self-consumption on FL5 (14 fields) with 0x8000 bit set
+        val payload = $$"$FL5,0x8000,0,0,3860,3860,3860,-4,0,0,0,0,0,0"
+
+        // when
+        val result = parser.processIncomingBytes(payload.toFrameBytes()).shouldNotBeNull()
+
+        // then
+        result.power.statusMask shouldBe 0x8000
+        result.power.chargeState shouldBe ChargeState.STANDBY
     }
 
     should("parse FLC set 5 for battery percentage when processIncomingBytes is called") {
@@ -643,5 +670,63 @@ class ForumsladerParserTest : ShouldSpec({
         chargingResult.power.chargeState shouldBe ChargeState.CHARGING
         dischargingResult.power.chargeState shouldBe ChargeState.DISCHARGING
         standbyResult.power.chargeState shouldBe ChargeState.STANDBY
+    }
+
+    should("parse fullChargeCapacityMah and cycleCount from FLC set 5 sentence") {
+        // given
+        val flc5 = $$"$FLC,5,12,85,1140,127,1000"
+        val fl6 = $$"$FL6,0,0,100,4100,4120,4110,-150,250,0,0,0,12345"
+        val data = (flc5.withChecksum() + fl6.withChecksum()).toByteArray()
+
+        // when
+        val result = parser.processIncomingBytes(data).shouldNotBeNull()
+
+        // then
+        result.power.batteryLevelPercentage shouldBe 85
+        result.power.fullChargeCapacityMah shouldBe 1140
+        result.power.cycleCount shouldBe 127
+    }
+
+    should("leave fullChargeCapacityMah and cycleCount null when only FLD legacy frames arrive") {
+        // given
+        val fld = $$"$FLD,0,0,0,100,12.1,-0.2,0.1,-,5,0,0,0,0,1.5"
+
+        // when
+        val result = parser.processIncomingBytes(fld.toFrameBytes()).shouldNotBeNull()
+
+        // then
+        result.power.fullChargeCapacityMah.shouldBeNull()
+        result.power.cycleCount.shouldBeNull()
+    }
+
+    should("preserve last parsed fullChargeCapacityMah and cycleCount when malformed FLC set 5 omits them") {
+        // given
+        val validFlc5 = $$"$FLC,5,12,85,1140,127,1000"
+        val partialFlc5 = $$"$FLC,5,12,84,bad"
+        val fl6 = $$"$FL6,0,0,100,4100,4120,4110,-150,250,0,0,0,12345"
+
+        // when
+        parser.processIncomingBytes((validFlc5.withChecksum() + fl6.withChecksum()).toByteArray())
+        val result = parser.processIncomingBytes((partialFlc5.withChecksum() + fl6.withChecksum()).toByteArray()).shouldNotBeNull()
+
+        // then
+        result.power.batteryLevelPercentage shouldBe 84
+        result.power.fullChargeCapacityMah shouldBe 1140
+        result.power.cycleCount shouldBe 127
+    }
+
+    should("clear fullChargeCapacityMah and cycleCount when resetConfigLoaded is called") {
+        // given
+        val flc5 = $$"$FLC,5,12,85,1140,127,1000"
+        val fl6 = $$"$FL6,0,0,100,4100,4120,4110,-150,250,0,0,0,12345"
+        parser.processIncomingBytes((flc5.withChecksum() + fl6.withChecksum()).toByteArray())
+
+        // when
+        parser.resetConfigLoaded()
+        val resultAfterReset = parser.processIncomingBytes(fl6.toFrameBytes()).shouldNotBeNull()
+
+        // then
+        resultAfterReset.power.fullChargeCapacityMah.shouldBeNull()
+        resultAfterReset.power.cycleCount.shouldBeNull()
     }
 })

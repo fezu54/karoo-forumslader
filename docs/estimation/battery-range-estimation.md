@@ -159,10 +159,11 @@ flowchart TD
 ### Key Safeguards Against Unrealistic Swings
 
 1. **Accurate `ChargeState` on Forumslader V5/V6 (`ForumsladerParser`)**:
-    - Decodes the verified `$FL5`/`$FL6` status bitmask (`0x200 = STANDBY`, `0x100 = FULL`,
-      `0x8000 = DISCHARGING`) and falls back to measured `batteryCurrent` outside a `±0.015 A`
-      deadband (`> +0.015 A` → `CHARGING`, `< -0.015 A` → `DISCHARGING`) when none of those flags
-      are set, ensuring `DischargeWindow` tracks discharge distance and drops reliably.
+    - Decodes the verified `$FL5`/`$FL6` status bitmask (`0x200 = STANDBY`, `0x100 = FULL`) and
+      otherwise (ignoring `0x8000`) derives `ChargeState` from measured `batteryCurrent` outside a
+      `±0.015 A` deadband (`> +0.015 A` → `CHARGING`, `< -0.015 A` → `DISCHARGING`, else `STANDBY`)
+      so quiescent standby draw (e.g., `-4 mA`) does not report `DISCHARGING` and `DischargeWindow`
+      tracks discharge distance and drops reliably.
 2. **True 12 V & USB Consumer Power (`ConsumerLoadModel`)**:
     - `$FL6` `consumerCurrent` reflects battery-bus load (`batteryVoltage × consumerCurrent`, e.g.,
       `~12 V × 0.8 A ≈ 9.6 W` for a 12 V Supernova headlight + taillight via converter, rather than
@@ -247,6 +248,8 @@ sequenceDiagram
   dynamo power, while genuine `0 W` readings below cut-in still blend downward normally.
   `DynamoPowerCurve` requires at least `0.25 W` before trusting a learned profile over the frequency
   curve.
+- **Dynamic Battery Pack Capacity**:
+  - `BatteryEstimator` dynamically overrides the `13.3 Wh` fallback capacity with `(fullChargeCapacityMah / 1000) * 11.1 V` whenever `$FLC,5` reports a credible `fullChargeCapacityMah` (`450..6000 mAh`), persisting the last credible value in `SharedPrefsBatteryCapacityStore` for cold-start accuracy across different pack sizes and battery aging.
 - **Minimal Disk I/O**:
     - `RecordRiderProfileUseCase` keeps profiles in memory and flushes dirty buckets only on
       `RideState.Paused`, `RideState.Idle`, BLE disconnect, or every 5 minutes.
