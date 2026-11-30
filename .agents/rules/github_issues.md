@@ -4,11 +4,24 @@ description: Style guidelines for writing GitHub Issues.
 
 # GitHub Issue Style Guide
 
-When asked to write or create a GitHub Issue for this repository, ALWAYS follow this formatting and structural style:
+When writing or creating a GitHub Issue for this repository, follow these structure, language, and diagram rules.
 
-1. **## Context**: Start with a Context section (or Description) that clearly explains the problem or feature, including background information on why it's necessary.
-2. **## Implementation Plan**: Provide a detailed breakdown of how the issue will be solved. Break this down logically, for example, by component, layers (e.g., Application Logic vs. User Interface), or steps.
-3. **## Acceptance Criteria**: End with an Acceptance Criteria section containing a Markdown checkbox list (`- [ ]`) of clear, testable requirements that must be met for the issue to be considered complete.
-4. **Blocked By**: If the issue is blocked by another issue, mention it explicitly using bold text (e.g., **Blocked By:** #123) near the end of the Context section.
+## Structure
 
-Always use clear, professional language, and format references to code (files, variables, classes) using inline code blocks.
+1. **## Context**: Explain the problem or feature and why it matters.
+2. **## Implementation Plan**: Break down the solution logically by component, onion layer, or concrete steps.
+3. **## Acceptance Criteria**: End with a Markdown checkbox list (`- [ ]`) of clear, testable requirements.
+4. **Blocked By**: If another issue blocks this one, add **Blocked By:** `#123` near the end of the Context section.
+
+## Writing Style
+
+- Use plain, human-readable language that stays technically accurate. Avoid overcomplicated phrasing and unnecessary jargon.
+- Write in active voice (e.g., "The parser drops invalid packets" instead of "Invalid packets are dropped by the parser").
+- Keep sentences short and direct. Express one idea per sentence and avoid chaining multiple subordinate clauses or extra phrases.
+- Format code references (files, classes, functions, variables) with inline code blocks.
+
+## Diagrams
+
+- Prefer Mermaid diagrams (` ```mermaid `) whenever a visual makes the issue easier to understand.
+- Use them for control flows (`flowchart` or `sequenceDiagram`), class structures (`classDiagram`), or component dependencies (`flowchart`).
+- Add diagrams only when they clarify the design; skip them for trivial changes.

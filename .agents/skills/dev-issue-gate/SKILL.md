@@ -47,6 +47,8 @@ If anything is underspecified, **stop and ask concise questions** (use `ask_ques
      - `## Context` (problem, motivation, optional `**Blocked By:** #<id>`).
      - `## Implementation Plan` (human-readable breakdown by onion ring/component, key design choices, migration/risk notes, and test strategy).
      - `## Acceptance Criteria` (`- [ ]` testable requirements).
+     - **Writing style**: Write in active voice using plain, technically accurate language. Keep sentences short and direct, without stacking multiple subordinate clauses or extra phrases.
+     - **Diagrams**: Prefer Mermaid diagrams (` ```mermaid `) whenever they make control flows, class diagrams, or dependencies easier to understand.
    - **If GitHub is unreachable** (neither `gh` nor API works): present the full Markdown draft issue + implementation plan in your response, note that GitHub could not be reached, and **STOP**.
    - **If GitHub is reachable**: present the draft to the user for review and wait for explicit approval. Only after approval, run `gh issue create --title "..." --body "..."`, share the created URL/number, and wait for the user's go-ahead to implement (unless the user already asked to create and start immediately).
 4. **Offline while user cited `#N` without details**: Do not guess requirements. Ask the user to paste the issue description / acceptance criteria before continuing.
