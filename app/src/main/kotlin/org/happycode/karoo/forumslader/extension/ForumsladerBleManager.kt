@@ -7,6 +7,7 @@ import com.juul.kable.Advertisement
 import com.juul.kable.Characteristic
 import com.juul.kable.DiscoveredService
 import com.juul.kable.Peripheral
+import com.juul.kable.PeripheralBuilder
 import com.juul.kable.Scanner
 import com.juul.kable.State
 import com.juul.kable.WriteType
@@ -45,7 +46,7 @@ class ForumsladerBleManager(
     private val address: String,
     private val scope: CoroutineScope,
     scanner: Scanner<Advertisement>? = null,
-    private val peripheralFactory: (Advertisement) -> Peripheral = { Peripheral(it) }
+    private val peripheralFactory: (Advertisement) -> Peripheral = { Peripheral(it, configurePeripheral) }
 ) {
     private val internalScanner = scanner ?: Scanner {
         filters { match { address = this@ForumsladerBleManager.address } }
@@ -247,5 +248,6 @@ class ForumsladerBleManager(
     companion object {
         private const val TAG = "FL_BLE"
         private val RECONNECT_DELAY = 5.seconds
+        internal val configurePeripheral: PeripheralBuilder.() -> Unit = { mtu = null }
     }
 }
