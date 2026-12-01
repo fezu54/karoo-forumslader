@@ -33,4 +33,4 @@ Load specialized domain skills **only** when the task touches those subsystems (
 3. **TDD with test review**: Write unit tests first and ask the user to review them before writing production code.
 4. **Token-saving discipline**: Never run Gradle before editing files, never unpack `.aar`/`.jar` archives, and avoid redundant full-file reads.
 5. **Bounded review loop**: Every implementation passes through `dev-review` for at most 3 rounds before committing; escalate to the user if blockers persist after Round 3.
-6. **Why-only commits**: Commit bodies explain why in plain language and never enumerate changed files or narrate `git diff`.
+6. **Why-only commits & PRs**: Both commit bodies and PR descriptions explain why in plain language (linking detailed GitHub issues in the footer) and never use issue-style sections, enumerate changed files, or narrate `git diff`.

@@ -59,7 +59,7 @@ Use `Closes #<N>` when the change resolves an issue, or `Related to #<N>` for pa
 
 1. **Confirm with user** before pushing or creating a PR (unless already instructed).
 2. Remind/ensure the **PR title** itself follows Conventional Commits because squash-merges turn the PR title into the `main` commit and `.github/workflows/pr-lint.yml` enforces it.
-3. Keep the PR body to the plain-language explanation of why the change is needed plus an optional issue reference (`Closes #<N>` / `Related to #<N>`). Do **not** add a `Why` / `## Why` heading, a `Verification` section, or a file-by-file list.
+3. Use the same simple plain-language "why" commit body plus the issue-linking footer (`Closes #<N>` / `Related to #<N>`) as the PR description so it matches the squash-merge commit on `main`. Do **not** write issue-style PR descriptions or include headings/sections such as `## Context`, `## Summary`, `## Implementation Plan`, `## Acceptance Criteria`, `## Why` / `Why:`, `Verification`, `- [x]` checklists, Mermaid diagrams, or file-by-file lists — detailed context, plans, and acceptance criteria belong in the linked GitHub issue, not duplicated in the PR description.
 4. **Offline fallback**: If `gh pr create` cannot reach GitHub, print the ready-to-use PR title and body and stop cleanly.
 5. **Worktree cleanup**: Once pushed/merged (or discarded on user request), offer to remove the linked worktree from the main repository root:
    ```bash
