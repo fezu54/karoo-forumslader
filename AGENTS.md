@@ -66,7 +66,7 @@ Commit & PR rules
 - Keep commits small and focused. One logical change per commit.
 - Each PR must include:
   - a Conventional Commit PR title (PRs squash-merge onto `main`)
-  - a short plain-language description of why the change is needed (no `Why` heading, `Verification` section, or file list)
+  - a simple plain-language "why" commit body plus an issue-linking footer (`Closes #<N>` / `Related to #<N>`), never an issue-style description (`## Context`, `## Summary`, `## Implementation Plan`, `## Acceptance Criteria`, checklists, `Why` heading, `Verification` section, or file list) — details belong in the linked GitHub issue
   - tests demonstrating the change
   - a changelog entry if the change affects public behavior
 
