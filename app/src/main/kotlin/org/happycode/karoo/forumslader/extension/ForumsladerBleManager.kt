@@ -45,7 +45,11 @@ class ForumsladerBleManager(
     private val address: String,
     private val scope: CoroutineScope,
     scanner: Scanner<Advertisement>? = null,
-    private val peripheralFactory: (Advertisement) -> Peripheral = { Peripheral(it) }
+    private val peripheralFactory: (Advertisement) -> Peripheral = {
+        Peripheral(it) {
+            mtu = null
+        }
+    }
 ) {
     private val internalScanner = scanner ?: Scanner {
         filters { match { address = this@ForumsladerBleManager.address } }
