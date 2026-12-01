@@ -5,6 +5,7 @@ import com.juul.kable.Advertisement
 import com.juul.kable.DiscoveredCharacteristic
 import com.juul.kable.DiscoveredService
 import com.juul.kable.Peripheral
+import com.juul.kable.PeripheralBuilder
 import com.juul.kable.Scanner
 import com.juul.kable.State
 import com.juul.kable.WriteType
@@ -17,6 +18,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
+import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -383,5 +385,16 @@ class ForumsladerBleManagerTest : ShouldSpec({
             factoryCalls shouldBe 2
             coVerify(exactly = 1) { secondPeripheral.connect() }
         }
+    }
+
+    should("disable automatic MTU request in peripheral configuration") {
+        // given
+        val builder = mockk<PeripheralBuilder>(relaxed = true)
+
+        // when
+        ForumsladerBleManager.configurePeripheral(builder)
+
+        // then
+        verify { builder.mtu = null }
     }
 })
