@@ -11,7 +11,7 @@ class BatteryFieldTextSizerTest : ShouldSpec({
     fun estimatedHalfWidthDp(valueText: String, unitText: String, digitSizeSp: Float, unitSizeSp: Float): Float {
         val marginDp = if (unitText.isNotEmpty()) 2f else 0f
         val valueWidthDp = valueText.length * digitSizeSp * 0.58f
-        val unitWidthDp = unitText.length * unitSizeSp * 0.60f
+        val unitWidthDp = unitText.length * unitSizeSp * 0.68f
         return valueWidthDp + marginDp + unitWidthDp
     }
 
@@ -25,7 +25,7 @@ class BatteryFieldTextSizerTest : ShouldSpec({
         val sizes = BatteryFieldTextSizer.calculate(
             viewWidthDp = viewWidthDp,
             viewHeightDp = viewHeightDp,
-            configTextSize = 36,
+            configTextSize = 44,
             isCompact = true,
             levelText = "65",
             levelUnitText = "%",
@@ -51,7 +51,7 @@ class BatteryFieldTextSizerTest : ShouldSpec({
         val twoDigitSizes = BatteryFieldTextSizer.calculate(
             viewWidthDp = viewWidthDp,
             viewHeightDp = viewHeightDp,
-            configTextSize = 36,
+            configTextSize = 44,
             isCompact = true,
             levelText = "65",
             levelUnitText = "%",
@@ -62,7 +62,7 @@ class BatteryFieldTextSizerTest : ShouldSpec({
         val threeDigitSizes = BatteryFieldTextSizer.calculate(
             viewWidthDp = viewWidthDp,
             viewHeightDp = viewHeightDp,
-            configTextSize = 36,
+            configTextSize = 44,
             isCompact = true,
             levelText = "85",
             levelUnitText = "%",
@@ -73,7 +73,7 @@ class BatteryFieldTextSizerTest : ShouldSpec({
         val fourDigitSizes = BatteryFieldTextSizer.calculate(
             viewWidthDp = viewWidthDp,
             viewHeightDp = viewHeightDp,
-            configTextSize = 36,
+            configTextSize = 44,
             isCompact = true,
             levelText = "100",
             levelUnitText = "%",
@@ -99,7 +99,7 @@ class BatteryFieldTextSizerTest : ShouldSpec({
         val sizes = BatteryFieldTextSizer.calculate(
             viewWidthDp = viewWidthDp,
             viewHeightDp = viewHeightDp,
-            configTextSize = 36,
+            configTextSize = 44,
             isCompact = true,
             levelText = "100",
             levelUnitText = "⚡%",
