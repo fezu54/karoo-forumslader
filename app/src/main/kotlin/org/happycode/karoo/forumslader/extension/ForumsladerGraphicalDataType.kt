@@ -39,12 +39,9 @@ class ForumsladerGraphicalDataType(
     }
 
     internal data class BatteryViewState(
-        val levelText: String,
-        val levelUnitText: String,
+        val level: FieldContent.Numeric,
         val levelColorResId: Int,
-        val rangeText: String,
-        val rangeUnitText: String,
-        val isRangeNumeric: Boolean,
+        val range: FieldContent,
         val rangeColorResId: Int = R.color.karoo_text_primary,
         val unitColorResId: Int = R.color.karoo_text_secondary
     )
@@ -67,12 +64,9 @@ class ForumsladerGraphicalDataType(
 
         if (config.preview) {
             val previewState = BatteryViewState(
-                levelText = "85",
-                levelUnitText = "%",
+                level = FieldContent.Numeric(value = "85", unit = "%"),
                 levelColorResId = R.color.karoo_battery_good,
-                rangeText = "120",
-                rangeUnitText = context.getString(R.string.unit_km),
-                isRangeNumeric = true
+                range = FieldContent.Numeric(value = "120", unit = context.getString(R.string.unit_km))
             )
             val views = createRemoteViews(context, config, previewState)
             emitter.updateView(views)
@@ -149,8 +143,10 @@ class ForumsladerGraphicalDataType(
                 ?: estimate?.chargeState
                 ?: ChargeState.DISCHARGING
 
-            val levelText = batteryLevel?.toInt()?.toString() ?: "---"
-            val levelUnitText = if (chargeState == ChargeState.CHARGING) "⚡%" else "%"
+            val level = FieldContent.Numeric(
+                value = batteryLevel?.toInt()?.toString() ?: "---",
+                unit = if (chargeState == ChargeState.CHARGING) "⚡%" else "%"
+            )
             val levelColorResId = batteryLevel?.toInt()?.let { resolveBatteryColor(it, lowThreshold) }
                 ?: R.color.karoo_text_primary
 
@@ -165,14 +161,14 @@ class ForumsladerGraphicalDataType(
                 else -> ""
             }
 
-            val (rangeText, rangeUnitText, isNumeric) = when {
-                chargeState == ChargeState.CHARGING -> Triple(context.getString(R.string.charge_state_charging), "", false)
-                chargeState == ChargeState.FULL -> Triple(context.getString(R.string.charge_state_full), "", false)
+            val range = when {
+                chargeState == ChargeState.CHARGING -> FieldContent.Label(context.getString(R.string.charge_state_charging))
+                chargeState == ChargeState.FULL -> FieldContent.Label(context.getString(R.string.charge_state_full))
                 rangeKm != null -> {
                     val displayRange = if (isImperial) rangeKm * KM_TO_MILES else rangeKm
-                    Triple(displayRange.roundToInt().toString(), "$distanceUnit$suffix", true)
+                    FieldContent.Numeric(value = displayRange.roundToInt().toString(), unit = "$distanceUnit$suffix")
                 }
-                else -> Triple(context.getString(R.string.battery_range_calc_short), "", false)
+                else -> FieldContent.Label(context.getString(R.string.battery_range_calc_short))
             }
 
             val rangeColorResId = when (chargeState) {
@@ -186,39 +182,27 @@ class ForumsladerGraphicalDataType(
             }
 
             BatteryViewState(
-                levelText = levelText,
-                levelUnitText = levelUnitText,
-                levelColorResId = levelColorResId,
-                rangeText = rangeText,
-                rangeUnitText = rangeUnitText,
-                isRangeNumeric = isNumeric,
-                rangeColorResId = rangeColorResId,
-                unitColorResId = unitColorResId
+                level,
+                levelColorResId,
+                range,
+                rangeColorResId,
+                unitColorResId
             )
         }
         is StreamState.Searching -> BatteryViewState(
-            levelText = "---",
-            levelUnitText = "%",
+            level = FieldContent.Numeric(value = "---", unit = "%"),
             levelColorResId = R.color.karoo_text_primary,
-            rangeText = context.getString(R.string.status_searching),
-            rangeUnitText = "",
-            isRangeNumeric = false
+            range = FieldContent.Label(context.getString(R.string.status_searching))
         )
         is StreamState.NotAvailable -> BatteryViewState(
-            levelText = "---",
-            levelUnitText = "%",
+            level = FieldContent.Numeric(value = "---", unit = "%"),
             levelColorResId = R.color.karoo_text_primary,
-            rangeText = context.getString(R.string.status_not_available),
-            rangeUnitText = "",
-            isRangeNumeric = false
+            range = FieldContent.Label(context.getString(R.string.status_not_available))
         )
         is StreamState.Idle -> BatteryViewState(
-            levelText = "---",
-            levelUnitText = "%",
+            level = FieldContent.Numeric(value = "---", unit = "%"),
             levelColorResId = R.color.karoo_text_primary,
-            rangeText = "---",
-            rangeUnitText = "",
-            isRangeNumeric = false
+            range = FieldContent.Label("---")
         )
     }
 
@@ -234,48 +218,43 @@ class ForumsladerGraphicalDataType(
         state: BatteryViewState
     ): RemoteViews = RemoteViews(context.packageName, R.layout.custom_data_field_battery).apply {
         val density = context.resources.displayMetrics.density.coerceAtLeast(1.0f)
-        val viewWidthDp = config.viewSize.first / density
-        val viewHeightDp = config.viewSize.second / density
-        val halfWidthDp = (viewWidthDp - 10f).coerceAtLeast(20f) / 2f
+        val sizer = BatteryFieldTextSizer(config.toFieldBounds(density))
+        val sizes = sizer.calculate(state.level, state.range)
 
-        val isCompact = config.gridSize.first < 50
-        val digitScale = if (isCompact) 0.55f else 0.70f
-        val textScale = if (isCompact) 0.40f else 0.50f
-
-        val maxDigitHeightSp = viewHeightDp * 0.52f
-        val maxTextHeightSp = viewHeightDp * 0.38f
-        val maxDigitWidthSp = halfWidthDp / 2.2f
-
-        val digitSizeSp = minOf(config.textSize * digitScale, maxDigitHeightSp, maxDigitWidthSp).coerceIn(12f, 40f)
-        val unitSizeSp = (digitSizeSp * 0.5f).coerceIn(9f, 20f)
-
-        val rangeTextLen = state.rangeText.length.coerceAtLeast(1)
-        val maxTextWidthSp = halfWidthDp / (rangeTextLen * 0.58f)
-        val textSizeSp = minOf(config.textSize * textScale, maxTextHeightSp, maxTextWidthSp).coerceIn(10f, 22f)
-
-        setTextViewText(R.id.battery_level_value, state.levelText)
-        setTextViewTextSize(R.id.battery_level_value, TypedValue.COMPLEX_UNIT_SP, digitSizeSp)
+        setTextViewText(R.id.battery_level_value, state.level.value)
+        setTextViewTextSize(R.id.battery_level_value, TypedValue.COMPLEX_UNIT_SP, sizes.digitSizeSp)
         setTextColor(R.id.battery_level_value, ContextCompat.getColor(context, state.levelColorResId))
 
-        setTextViewText(R.id.battery_level_unit, state.levelUnitText)
-        setTextViewTextSize(R.id.battery_level_unit, TypedValue.COMPLEX_UNIT_SP, unitSizeSp)
+        setTextViewText(R.id.battery_level_unit, state.level.unit)
+        setTextViewTextSize(R.id.battery_level_unit, TypedValue.COMPLEX_UNIT_SP, sizes.unitSizeSp)
 
-        setTextViewText(R.id.battery_range_value, state.rangeText)
-        setTextViewTextSize(
-            R.id.battery_range_value,
-            TypedValue.COMPLEX_UNIT_SP,
-            if (state.isRangeNumeric) digitSizeSp else textSizeSp
-        )
+        when (val range = state.range) {
+            is FieldContent.Numeric -> {
+                setTextViewText(R.id.battery_range_value, range.value)
+                setTextViewText(R.id.battery_range_unit, range.unit)
+                setViewVisibility(
+                    R.id.battery_range_unit,
+                    if (range.unit.isNotEmpty()) View.VISIBLE else View.GONE
+                )
+            }
+            is FieldContent.Label -> {
+                setTextViewText(R.id.battery_range_value, range.text)
+                setTextViewText(R.id.battery_range_unit, "")
+                setViewVisibility(R.id.battery_range_unit, View.GONE)
+            }
+        }
+        setTextViewTextSize(R.id.battery_range_value, TypedValue.COMPLEX_UNIT_SP, sizes.rangeValueSizeSp)
         setTextColor(R.id.battery_range_value, ContextCompat.getColor(context, state.rangeColorResId))
-
-        setTextViewText(R.id.battery_range_unit, state.rangeUnitText)
-        setTextViewTextSize(R.id.battery_range_unit, TypedValue.COMPLEX_UNIT_SP, unitSizeSp)
+        setTextViewTextSize(R.id.battery_range_unit, TypedValue.COMPLEX_UNIT_SP, sizes.unitSizeSp)
         setTextColor(R.id.battery_range_unit, ContextCompat.getColor(context, state.unitColorResId))
-        setViewVisibility(
-            R.id.battery_range_unit,
-            if (state.rangeUnitText.isNotEmpty()) View.VISIBLE else View.GONE
-        )
     }
+
+    private fun ViewConfig.toFieldBounds(density: Float) = FieldBounds(
+        widthDp = viewSize.first / density,
+        heightDp = viewSize.second / density,
+        configTextSize = textSize,
+        isCompact = gridSize.first < 50
+    )
 
     private fun postUpdateView(emitter: ViewEmitter, views: RemoteViews) {
         val now = timeProvider()
