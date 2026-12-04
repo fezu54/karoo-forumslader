@@ -108,10 +108,8 @@ class ForumsladerGraphicalDataTypeTest : ShouldSpec({
         val state = dataType.createViewState(context, StreamState.Searching, isImperial = false, lowThreshold = 20)
 
         // then
-        state.levelText shouldBe "---"
-        state.rangeText shouldBe "Searching"
-        state.rangeUnitText shouldBe ""
-        state.isRangeNumeric shouldBe false
+        state.level shouldBe FieldContent.Numeric(value = "---", unit = "%")
+        state.range shouldBe FieldContent.Label("Searching")
     }
 
     should("create view state with not available status when stream state is not available") {
@@ -122,10 +120,8 @@ class ForumsladerGraphicalDataTypeTest : ShouldSpec({
         val state = dataType.createViewState(context, StreamState.NotAvailable, isImperial = false, lowThreshold = 20)
 
         // then
-        state.levelText shouldBe "---"
-        state.rangeText shouldBe "N/A"
-        state.rangeUnitText shouldBe ""
-        state.isRangeNumeric shouldBe false
+        state.level shouldBe FieldContent.Numeric(value = "---", unit = "%")
+        state.range shouldBe FieldContent.Label("N/A")
     }
 
     should("create view state with idle status when stream state is idle") {
@@ -136,9 +132,8 @@ class ForumsladerGraphicalDataTypeTest : ShouldSpec({
         val state = dataType.createViewState(context, StreamState.Idle, isImperial = false, lowThreshold = 20)
 
         // then
-        state.levelText shouldBe "---"
-        state.rangeText shouldBe "---"
-        state.isRangeNumeric shouldBe false
+        state.level shouldBe FieldContent.Numeric(value = "---", unit = "%")
+        state.range shouldBe FieldContent.Label("---")
     }
 
     should("format range in km when preferred unit is metric") {
@@ -157,11 +152,8 @@ class ForumsladerGraphicalDataTypeTest : ShouldSpec({
         val state = dataType.createViewState(context, StreamState.Streaming(dataPoint), isImperial = false, lowThreshold = 20)
 
         // then
-        state.levelText shouldBe "85"
-        state.levelUnitText shouldBe "%"
-        state.rangeText shouldBe "42"
-        state.rangeUnitText shouldBe "km"
-        state.isRangeNumeric shouldBe true
+        state.level shouldBe FieldContent.Numeric(value = "85", unit = "%")
+        state.range shouldBe FieldContent.Numeric(value = "42", unit = "km")
         state.levelColorResId shouldBe R.color.karoo_battery_good
     }
 
@@ -181,10 +173,8 @@ class ForumsladerGraphicalDataTypeTest : ShouldSpec({
         val state = dataType.createViewState(context, StreamState.Streaming(dataPoint), isImperial = true, lowThreshold = 20)
 
         // then
-        state.levelText shouldBe "45"
-        state.rangeText shouldBe "26" // 42.4 * 0.621371 = 26.346 -> 26
-        state.rangeUnitText shouldBe "mi"
-        state.isRangeNumeric shouldBe true
+        state.level shouldBe FieldContent.Numeric(value = "45", unit = "%")
+        state.range shouldBe FieldContent.Numeric(value = "26", unit = "mi") // 42.4 * 0.621371 = 26.346 -> 26
         state.levelColorResId shouldBe R.color.karoo_battery_medium
     }
 
@@ -203,11 +193,8 @@ class ForumsladerGraphicalDataTypeTest : ShouldSpec({
         val state = dataType.createViewState(context, StreamState.Streaming(dataPoint), isImperial = false, lowThreshold = 20)
 
         // then
-        state.levelText shouldBe "15"
-        state.levelUnitText shouldBe "⚡%"
-        state.rangeText shouldBe "Charging"
-        state.rangeUnitText shouldBe ""
-        state.isRangeNumeric shouldBe false
+        state.level shouldBe FieldContent.Numeric(value = "15", unit = "⚡%")
+        state.range shouldBe FieldContent.Label("Charging")
         state.levelColorResId shouldBe R.color.karoo_battery_low
         state.rangeColorResId shouldBe R.color.karoo_battery_good
     }
@@ -227,10 +214,8 @@ class ForumsladerGraphicalDataTypeTest : ShouldSpec({
         val state = dataType.createViewState(context, StreamState.Streaming(dataPoint), isImperial = false, lowThreshold = 20)
 
         // then
-        state.levelText shouldBe "100"
-        state.rangeText shouldBe "Full"
-        state.rangeUnitText shouldBe ""
-        state.isRangeNumeric shouldBe false
+        state.level shouldBe FieldContent.Numeric(value = "100", unit = "%")
+        state.range shouldBe FieldContent.Label("Full")
     }
 
     should("format range as calc when range is missing during discharging") {
@@ -248,9 +233,7 @@ class ForumsladerGraphicalDataTypeTest : ShouldSpec({
         val state = dataType.createViewState(context, StreamState.Streaming(dataPoint), isImperial = false, lowThreshold = 20)
 
         // then
-        state.rangeText shouldBe "Calc…"
-        state.rangeUnitText shouldBe ""
-        state.isRangeNumeric shouldBe false
+        state.range shouldBe FieldContent.Label("Calc…")
     }
 
     should("include checkmark in unit when route is sufficient") {
@@ -270,7 +253,7 @@ class ForumsladerGraphicalDataTypeTest : ShouldSpec({
         val state = dataType.createViewState(context, StreamState.Streaming(dataPoint), isImperial = false, lowThreshold = 20)
 
         // then
-        state.rangeUnitText shouldBe "km ✓"
+        state.range shouldBe FieldContent.Numeric(value = "50", unit = "km ✓")
         state.unitColorResId shouldBe R.color.karoo_status_ok
     }
 
@@ -291,7 +274,7 @@ class ForumsladerGraphicalDataTypeTest : ShouldSpec({
         val state = dataType.createViewState(context, StreamState.Streaming(dataPoint), isImperial = false, lowThreshold = 20)
 
         // then
-        state.rangeUnitText shouldBe "km !"
+        state.range shouldBe FieldContent.Numeric(value = "50", unit = "km !")
         state.unitColorResId shouldBe R.color.karoo_status_warn
     }
 
@@ -313,21 +296,19 @@ class ForumsladerGraphicalDataTypeTest : ShouldSpec({
 
         // when
         val state = dataType.createViewState(
-            context = context,
-            streamState = StreamState.Streaming(dataPoint),
+            context,
+            StreamState.Streaming(dataPoint),
             isImperial = false,
             lowThreshold = 20,
-            estimate = estimate
+            estimate
         )
 
         // then
-        state.levelText shouldBe "75"
-        state.rangeText shouldBe "55"
-        state.rangeUnitText shouldBe "km ✓"
-        state.isRangeNumeric shouldBe true
+        state.level shouldBe FieldContent.Numeric(value = "75", unit = "%")
+        state.range shouldBe FieldContent.Numeric(value = "55", unit = "km ✓")
     }
 
-    should("create RemoteViews without crashing and apply view state") {
+    should("create RemoteViews without crashing when range is numeric") {
         // given
         val dataType = ForumsladerGraphicalDataType(EXTENSION_ID)
         val config = ViewConfig(
@@ -336,12 +317,31 @@ class ForumsladerGraphicalDataTypeTest : ShouldSpec({
             textSize = 32
         )
         val state = ForumsladerGraphicalDataType.BatteryViewState(
-            levelText = "85",
-            levelUnitText = "%",
+            level = FieldContent.Numeric(value = "85", unit = "%"),
             levelColorResId = R.color.karoo_battery_good,
-            rangeText = "120",
-            rangeUnitText = "km",
-            isRangeNumeric = true
+            range = FieldContent.Numeric(value = "120", unit = "km")
+        )
+
+        // when
+        val views = dataType.createRemoteViews(context, config, state)
+
+        // then
+        views shouldNotBe null
+    }
+
+    should("create RemoteViews without crashing when range is a status label") {
+        // given
+        val dataType = ForumsladerGraphicalDataType(EXTENSION_ID)
+        val config = ViewConfig(
+            gridSize = Pair(30, 15),
+            viewSize = Pair(236, 105),
+            textSize = 44
+        )
+        val state = ForumsladerGraphicalDataType.BatteryViewState(
+            level = FieldContent.Numeric(value = "100", unit = "⚡%"),
+            levelColorResId = R.color.karoo_battery_good,
+            range = FieldContent.Label("Charging"),
+            rangeColorResId = R.color.karoo_battery_good
         )
 
         // when
