@@ -3,6 +3,7 @@ import org.happycode.karoo.forumslader.build.KarooAppManifestSpec
 import org.happycode.karoo.forumslader.build.KarooManifestJsonSerializer
 import org.happycode.karoo.forumslader.build.KarooManifestVersionNormalizer
 import org.happycode.karoo.forumslader.build.ReleaseNotesFormatter
+import org.happycode.karoo.forumslader.build.SnapshotOutputDirectoryResolver
 import java.io.File
 import java.util.Locale
 
@@ -55,7 +56,15 @@ android {
         unitTests.all {
             it.useJUnitPlatform()
             it.systemProperty("project.rootDir", rootProject.projectDir.absolutePath)
-            if (gradle.startParameter.taskNames.any { task -> task.endsWith("generateFieldScreenshots") }) {
+            val taskNames = gradle.startParameter.taskNames
+            val isGeneratingFieldScreenshots = SnapshotOutputDirectoryResolver.isGeneratingFieldScreenshots(taskNames)
+            val snapshotOutputDir = SnapshotOutputDirectoryResolver.resolve(
+                taskNames = taskNames,
+                rootDir = rootProject.projectDir,
+                buildDir = layout.buildDirectory.get().asFile
+            )
+            it.systemProperty("snapshot.outputDir", snapshotOutputDir.absolutePath)
+            if (isGeneratingFieldScreenshots) {
                 it.filter {
                     includeTestsMatching("org.happycode.karoo.forumslader.presentation.DataFieldSnapshotGeneratorTest")
                 }
