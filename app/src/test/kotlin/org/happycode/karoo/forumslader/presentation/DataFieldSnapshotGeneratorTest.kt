@@ -318,8 +318,9 @@ class DataFieldSnapshotGeneratorTest {
     }
 
     private fun exportBitmapToPng(bitmap: Bitmap, fileName: String): File {
-        val rootPath = System.getProperty("project.rootDir") ?: "."
-        val outputDir = File(rootPath, "docs/images/data-fields").apply { mkdirs() }
+        val outputDir = resolveSnapshotOutputDir(
+            configuredDir = System.getProperty(SNAPSHOT_OUTPUT_DIR_PROPERTY)
+        ).apply { mkdirs() }
         return File(outputDir, fileName).also { file ->
             FileOutputStream(file).use { stream ->
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
@@ -394,5 +395,15 @@ class DataFieldSnapshotGeneratorTest {
         private const val COLOR_MATCH_TOLERANCE = 32
         private const val KAROO_COCKPIT_BG_COLOR = 0xFF121212.toInt()
         private const val KAROO_COCKPIT_BORDER_COLOR = 0xFF2C2C2C.toInt()
+        internal const val SNAPSHOT_OUTPUT_DIR_PROPERTY = "snapshot.outputDir"
+        internal const val DEFAULT_SNAPSHOT_SUBDIR = "karoo-forumslader-data-field-snapshots"
+
+        internal fun resolveSnapshotOutputDir(
+            configuredDir: String?,
+            tempDir: File = File(System.getProperty("java.io.tmpdir") ?: ".")
+        ): File = configuredDir
+            ?.takeIf { it.isNotBlank() }
+            ?.let(::File)
+            ?: File(tempDir, DEFAULT_SNAPSHOT_SUBDIR)
     }
 }
