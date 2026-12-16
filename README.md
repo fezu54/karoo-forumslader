@@ -21,6 +21,7 @@ Designed for bike-packers, tourers, and endurance cyclists, this extension goes 
   - [Wheel Size & Dynamo Pole Overrides](#wheel-size--dynamo-pole-overrides)
   - [Safety Alert Thresholds](#safety-alert-thresholds)
   - [Auto-Disable USB on 12V Headlight Draw](#auto-disable-usb-on-12v-headlight-draw)
+  - [Native Karoo Speed Sensor](#native-karoo-speed-sensor)
   - [BLE Device Lock (Fast Reconnection)](#ble-device-lock-fast-reconnection)
   - [Firmware Updates (V6 Hardware)](#firmware-updates-v6-hardware)
 - [Getting Started](#getting-started)
@@ -73,6 +74,8 @@ Add any of these 16 dedicated Forumslader data fields directly to your Karoo rid
 | **Internal Temperature** | `°C` / `°F`       | `fl_temperature`      | Internal electronics temperature of the Forumslader                                           |
 | **Dynamo Frequency**     | `Hz`              | `fl_frequency`        | Raw electrical AC generator frequency                                                         |
 | **Generator Gear**       | `0–10`            | `fl_generator_gear`   | Current automatic electronic transmission switching stage                                     |
+
+> **Extension Developers:** All 16 custom streams and native Karoo speed sensor integration are documented as a public API in [Extension Streams & Native Speed Integration](docs/extension-streams.md).
 
 ### Intelligent Climb-Aware Range Estimation
 
@@ -168,6 +171,12 @@ Select your dynamo hub model or enter a custom pole count (range: 1–60):
 
 - **Setting**: *Auto-disable USB when lights turn on* (Toggle, default: `OFF`).
 - **Behavior**: When enabled, the extension monitors power differential. As soon as a 12V headlight draw is identified, it sends a command to switch off 5V USB charging, preventing battery drain while cycling in the dark.
+
+### Native Karoo Speed Sensor
+
+- **Setting**: *Emit as Karoo speed sensor* (Toggle, default: `OFF`).
+- **Behavior**: When enabled, the extension emits hub-dynamo speed on Karoo's native speed source (`DataType.Source.SPEED`) so Karoo OS and other extensions (such as `karoo-lupine-piko`) automatically receive wheel speed via standard `DataType.Type.SPEED` and fall back to GPS when disconnected.
+- **Note for Existing Users**: If you paired your Forumslader on an earlier version, delete and re-pair it once in Karoo **Settings > Sensors** so Karoo OS discovers the speed capability. See [Extension Streams & Native Speed Integration](docs/extension-streams.md) for full developer details.
 
 ### BLE Device Lock (Fast Reconnection)
 

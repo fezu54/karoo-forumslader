@@ -1,5 +1,6 @@
 package org.happycode.karoo.forumslader.ui.main
 
+import android.content.Context
 import android.net.Uri
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.remember
@@ -10,27 +11,32 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
 import io.hammerhead.karooext.models.DataPoint
 import io.hammerhead.karooext.models.StreamState
 import io.hammerhead.karooext.models.UserProfile
 import io.hammerhead.karooext.models.UserProfile.PreferredUnit
 import io.kotest.matchers.shouldBe
+import io.mockk.mockk
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import org.happycode.karoo.forumslader.PreferencesConstants.KEY_EMIT_SPEED_SENSOR
+import org.happycode.karoo.forumslader.PreferencesConstants.PREFS_NAME
 import org.happycode.karoo.forumslader.adapters.ForumsladerDataFieldsAdapter.DataFieldId
+import org.happycode.karoo.forumslader.domain.ChargeState
+import org.happycode.karoo.forumslader.domain.CommandBus
+import org.happycode.karoo.forumslader.domain.ForumsladerCommand
 import org.happycode.karoo.forumslader.domain.estimation.BatteryEstimate
 import org.happycode.karoo.forumslader.domain.health.BatteryHealthSnapshot
 import org.happycode.karoo.forumslader.domain.health.BatteryHealthStatus
 import org.happycode.karoo.forumslader.domain.health.BatteryHealthSummary
-import org.happycode.karoo.forumslader.domain.ChargeState
-import org.happycode.karoo.forumslader.domain.CommandBus
-import org.happycode.karoo.forumslader.domain.ForumsladerCommand
 import org.happycode.karoo.forumslader.model.ForumsladerConfig
 import org.happycode.karoo.forumslader.model.ForumsladerVersion
 import org.happycode.karoo.forumslader.theme.AppTheme
@@ -522,7 +528,7 @@ class MainScreenTest {
             onForgetDevice = { forgetClicked = true }
         )
         swipeToConfigPage()
-        composeTestRule.onNodeWithText("Forget").performClick()
+        composeTestRule.onNodeWithText("Forget").performScrollTo().performClick()
 
         // then
         forgetClicked shouldBe true
@@ -721,5 +727,36 @@ class MainScreenTest {
 
         // then
         composeTestRule.onNodeWithText("Diagnostics & Logs").assertIsDisplayed()
+    }
+
+    @Test
+    fun `should persist emit speed sensor toggle in shared preferences from main screen`() {
+        // given
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit(commit = true) { remove(KEY_EMIT_SPEED_SENSOR) }
+
+        composeTestRule.setContent {
+            AppTheme {
+                MainScreen(karooSystemFactory = { mockk(relaxed = true) })
+            }
+        }
+        swipeToConfigPage()
+
+        // when
+        composeTestRule.onNodeWithText("Emit as Karoo speed sensor").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        // then
+        prefs.getBoolean(KEY_EMIT_SPEED_SENSOR, false) shouldBe true
+
+        // when
+        composeTestRule.onNodeWithText("Emit as Karoo speed sensor").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        // then
+        prefs.getBoolean(KEY_EMIT_SPEED_SENSOR, true) shouldBe false
+
+        prefs.edit(commit = true) { remove(KEY_EMIT_SPEED_SENSOR) }
     }
 }

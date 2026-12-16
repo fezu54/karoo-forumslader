@@ -97,6 +97,8 @@
     <string name="alert_usb_enabled_by_light_detail">12V headlight off. USB charging restored.</string>
     <string name="label_auto_disable_usb_on_light">Auto-disable USB on lights</string>
     <string name="desc_auto_disable_usb_on_light">Conserves battery when headlight is on</string>
+    <string name="label_emit_speed_sensor">Emit as Karoo speed sensor</string>
+    <string name="desc_emit_speed_sensor">Provides hub speed to Karoo &amp; extensions (re-pair once if paired earlier)</string>
 
     <!-- Diagnostics & Logs -->
     <string name="diagnostics_title">Diagnostics &amp; Logs</string>
