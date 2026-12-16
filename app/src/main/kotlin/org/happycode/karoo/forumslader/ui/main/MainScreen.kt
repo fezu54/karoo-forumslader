@@ -53,9 +53,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.happycode.karoo.forumslader.PreferencesConstants.DEFAULT_AUTO_DISABLE_USB_ON_LIGHT
 import org.happycode.karoo.forumslader.PreferencesConstants.DEFAULT_BATTERY_LOW_THRESHOLD
+import org.happycode.karoo.forumslader.PreferencesConstants.DEFAULT_EMIT_SPEED_SENSOR
 import org.happycode.karoo.forumslader.PreferencesConstants.DEFAULT_HIGH_TEMP_THRESHOLD
 import org.happycode.karoo.forumslader.PreferencesConstants.KEY_AUTO_DISABLE_USB_ON_LIGHT
 import org.happycode.karoo.forumslader.PreferencesConstants.KEY_BATTERY_LOW_THRESHOLD
+import org.happycode.karoo.forumslader.PreferencesConstants.KEY_EMIT_SPEED_SENSOR
 import org.happycode.karoo.forumslader.PreferencesConstants.KEY_HIGH_TEMP_THRESHOLD
 import org.happycode.karoo.forumslader.PreferencesConstants.KEY_LOCKED_MAC_ADDRESS
 import org.happycode.karoo.forumslader.PreferencesConstants.KEY_POLES
@@ -97,9 +99,12 @@ import org.happycode.karoo.forumslader.ui.main.components.PowerMetricsCard
 import org.happycode.karoo.forumslader.ui.main.components.StatusCard
 
 @Composable
-fun MainScreen(sharedUri: Uri? = null) {
+fun MainScreen(
+    sharedUri: Uri? = null,
+    karooSystemFactory: (Context) -> KarooSystemService = { KarooSystemService(it) }
+) {
     val context = LocalContext.current
-    val karooSystem = remember { KarooSystemService(context) }
+    val karooSystem = remember { karooSystemFactory(context) }
     var connected by remember { mutableStateOf(false) }
     val metrics = remember { mutableStateMapOf<String, Double>() }
     var userProfile by remember { mutableStateOf<UserProfile?>(null) }
@@ -157,6 +162,9 @@ fun MainScreen(sharedUri: Uri? = null) {
     var autoDisableUsbOnLight by remember {
         mutableStateOf(prefs.getBoolean(KEY_AUTO_DISABLE_USB_ON_LIGHT, DEFAULT_AUTO_DISABLE_USB_ON_LIGHT))
     }
+    var emitSpeedSensor by remember {
+        mutableStateOf(prefs.getBoolean(KEY_EMIT_SPEED_SENSOR, DEFAULT_EMIT_SPEED_SENSOR))
+    }
 
     DisposableEffect(prefs) {
         val listener =
@@ -174,6 +182,8 @@ fun MainScreen(sharedUri: Uri? = null) {
                         sharedPreferences.getFloat(KEY_HIGH_TEMP_THRESHOLD, DEFAULT_HIGH_TEMP_THRESHOLD)
                     KEY_AUTO_DISABLE_USB_ON_LIGHT -> autoDisableUsbOnLight =
                         sharedPreferences.getBoolean(KEY_AUTO_DISABLE_USB_ON_LIGHT, DEFAULT_AUTO_DISABLE_USB_ON_LIGHT)
+                    KEY_EMIT_SPEED_SENSOR -> emitSpeedSensor =
+                        sharedPreferences.getBoolean(KEY_EMIT_SPEED_SENSOR, DEFAULT_EMIT_SPEED_SENSOR)
                 }
             }
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -284,6 +294,7 @@ fun MainScreen(sharedUri: Uri? = null) {
         batteryLowThreshold = batteryLowThreshold,
         highTempThreshold = highTempThreshold,
         autoDisableUsbOnLight = autoDisableUsbOnLight,
+        emitSpeedSensor = emitSpeedSensor,
         csvRowCount = csvRowCount,
         csvFileSize = csvFileSize,
         isServerRunning = isServerRunning,
@@ -329,6 +340,9 @@ fun MainScreen(sharedUri: Uri? = null) {
         },
         onAutoDisableUsbOnLightChange = {
             prefs.edit { putBoolean(KEY_AUTO_DISABLE_USB_ON_LIGHT, it) }
+        },
+        onEmitSpeedSensorChange = {
+            prefs.edit { putBoolean(KEY_EMIT_SPEED_SENSOR, it) }
         },
         onResetDayDistance = {
             CommandBus.sendCommand(ForumsladerCommand.ResetDayDistance)
@@ -392,6 +406,7 @@ fun MainScreenContent(
     batteryLowThreshold: Int,
     highTempThreshold: Float,
     autoDisableUsbOnLight: Boolean = DEFAULT_AUTO_DISABLE_USB_ON_LIGHT,
+    emitSpeedSensor: Boolean = DEFAULT_EMIT_SPEED_SENSOR,
     csvRowCount: Int = 0,
     csvFileSize: Long = 0L,
     isServerRunning: Boolean = false,
@@ -410,6 +425,7 @@ fun MainScreenContent(
     onBatteryLowThresholdChange: (Int) -> Unit,
     onHighTempThresholdChange: (Float) -> Unit,
     onAutoDisableUsbOnLightChange: (Boolean) -> Unit = {},
+    onEmitSpeedSensorChange: (Boolean) -> Unit = {},
     onResetDayDistance: () -> Unit,
     onResetTourDistance: () -> Unit,
     onSaveToUsb: () -> Unit = {},
@@ -467,6 +483,8 @@ fun MainScreenContent(
                             lockedMacAddress = lockedMacAddress,
                             autoDisableUsbOnLight = autoDisableUsbOnLight,
                             onAutoDisableUsbOnLightChange = onAutoDisableUsbOnLightChange,
+                            emitSpeedSensor = emitSpeedSensor,
+                            onEmitSpeedSensorChange = onEmitSpeedSensorChange,
                             onConfigUpdate = onConfigUpdate,
                             onForgetDevice = onForgetDevice
                         )
@@ -564,6 +582,7 @@ fun MainScreenPreview() {
             batteryLowThreshold = DEFAULT_BATTERY_LOW_THRESHOLD,
             highTempThreshold = DEFAULT_HIGH_TEMP_THRESHOLD,
             autoDisableUsbOnLight = false,
+            emitSpeedSensor = false,
             csvRowCount = 120,
             csvFileSize = 4096L,
             isServerRunning = false,

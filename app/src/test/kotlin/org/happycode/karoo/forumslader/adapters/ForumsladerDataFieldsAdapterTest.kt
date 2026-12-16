@@ -1,6 +1,7 @@
 package org.happycode.karoo.forumslader.adapters
 
 import android.content.Context
+import io.hammerhead.karooext.models.DataType
 import io.kotest.assertions.assertSoftly
 import io.kotest.core.spec.style.ShouldSpec
 import io.kotest.matchers.maps.shouldNotContainKey
@@ -157,7 +158,7 @@ class ForumsladerDataFieldsAdapterTest : ShouldSpec({
             DataFieldId.TOUR_DISTANCE to R.string.datafield_tour_distance
         )
 
-        idToRes.forEach { (id, resId) ->
+        idToRes.forEach { [id, resId] ->
             every { mockContext.getString(resId) } returns "Localized $id"
         }
 
@@ -165,7 +166,38 @@ class ForumsladerDataFieldsAdapterTest : ShouldSpec({
         val names = adapter.getDataFieldNames()
 
         // then
-        val expectedNames = idToRes.mapValues { (id, _) -> "Localized $id" }
+        val expectedNames = idToRes.mapValues { [id, _] -> "Localized $id" }
         names shouldBe expectedNames
+    }
+
+    should("keep public extension stream identifiers and native speed source contract stable") {
+        // given / when / then
+        assertSoftly {
+            DataFieldId.BATTERY_LEVEL shouldBe "fl_battery_level"
+            DataFieldId.BATTERY_VOLTAGE shouldBe "fl_battery_voltage"
+            DataFieldId.BATTERY_CURRENT shouldBe "fl_battery_current"
+            DataFieldId.CONSUMER_CURRENT shouldBe "fl_consumer_current"
+            DataFieldId.SPEED shouldBe "fl_speed"
+            DataFieldId.TRIP_DISTANCE shouldBe "fl_trip_distance"
+            DataFieldId.FREQUENCY shouldBe "fl_frequency"
+            DataFieldId.TEMPERATURE shouldBe "fl_temperature"
+            DataFieldId.GENERATOR_GEAR shouldBe "fl_generator_gear"
+            DataFieldId.CHARGE_STATE shouldBe "fl_charge_state"
+            DataFieldId.TRIP_ENERGY shouldBe "fl_trip_energy"
+            DataFieldId.TOUR_ENERGY shouldBe "fl_tour_energy"
+            DataFieldId.DYNAMO_POWER shouldBe "fl_dynamo_power"
+            DataFieldId.ODOMETER shouldBe "fl_odometer"
+            DataFieldId.DAY_DISTANCE shouldBe "fl_day_distance"
+            DataFieldId.TOUR_DISTANCE shouldBe "fl_tour_distance"
+
+            DataFieldId.FIELD_BATTERY_LEVEL shouldBe "battery_level"
+            DataFieldId.FIELD_RANGE_KM shouldBe "range_km"
+            DataFieldId.FIELD_CHARGE_STATE shouldBe "charge_state"
+            DataFieldId.FIELD_ROUTE_SUFFICIENT shouldBe "route_sufficient"
+
+            DataType.Source.SPEED shouldBe "TYPE_SPD_SPEED_ID"
+            DataType.Field.SPEED shouldBe "FIELD_SPEED_ID"
+            DataType.dataTypeId("karoo-forumslader", DataFieldId.SPEED) shouldBe "TYPE_EXT::karoo-forumslader::fl_speed"
+        }
     }
 })

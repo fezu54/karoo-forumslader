@@ -98,6 +98,8 @@
     <string name="alert_usb_enabled_by_light_detail">12V-Licht aus. USB-Laden wiederhergestellt.</string>
     <string name="label_auto_disable_usb_on_light">USB bei Licht abschalten</string>
     <string name="desc_auto_disable_usb_on_light">Schont Akku bei aktivem Scheinwerfer</string>
+    <string name="label_emit_speed_sensor">Als Karoo Geschwindigkeitssensor bereit stellen</string>
+    <string name="desc_emit_speed_sensor">Liefert Tempoinformationen an Karoo &amp; Erweiterungen (bei Bedarf einmal neu koppeln)</string>
 
     <!-- Diagnose & Protokolle -->
     <string name="diagnostics_title">Diagnose &amp; Protokolle</string>

@@ -27,8 +27,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.happycode.karoo.forumslader.PreferencesConstants.DEFAULT_AUTO_DISABLE_USB_ON_LIGHT
+import org.happycode.karoo.forumslader.PreferencesConstants.DEFAULT_EMIT_SPEED_SENSOR
 import org.happycode.karoo.forumslader.PreferencesConstants.KEY_AUTO_DISABLE_USB_ON_LIGHT
 import org.happycode.karoo.forumslader.PreferencesConstants.KEY_BATTERY_LOW_THRESHOLD
+import org.happycode.karoo.forumslader.PreferencesConstants.KEY_EMIT_SPEED_SENSOR
 import org.happycode.karoo.forumslader.PreferencesConstants.KEY_HIGH_TEMP_THRESHOLD
 import org.happycode.karoo.forumslader.PreferencesConstants.PREFS_NAME
 import org.happycode.karoo.forumslader.R
@@ -87,24 +89,34 @@ class ForumsladerKarooAdapter(
         private const val MIN_PROFILE_STEP_METERS = 50.0
         private const val PROFILE_FLUSH_INTERVAL_MS = 5 * 60 * 1000L
 
-        private val METRICS_REGISTRY = listOf<Pair<String, MetricContext.() -> Number?>>(
-            "fl_battery_voltage" to { metrics.power.batteryVoltage },
-            "fl_battery_current" to { metrics.power.batteryCurrent * 1000.0 },
-            "fl_consumer_current" to { metrics.power.consumerCurrent * 1000.0 },
-            "fl_speed" to { metrics.dynamics.speedMetersPerSecond },
-            "fl_trip_distance" to { metrics.distance.tripMeters },
-            "fl_frequency" to { metrics.dynamics.frequency },
-            "fl_temperature" to { metrics.environment.temperatureCelsius },
-            "fl_generator_gear" to { metrics.dynamics.generatorGear },
-            "fl_charge_state" to { metrics.power.chargeState.ordinal },
-            "fl_trip_energy" to { metrics.energy.tripWattHours },
-            "fl_tour_energy" to { metrics.energy.tourWattHours },
-            "fl_dynamo_power" to { metrics.power.dynamoPowerWatts },
-            "fl_odometer" to { metrics.distance.odometerMeters },
-            "fl_day_distance" to { metrics.distance.dayMeters },
-            "fl_tour_distance" to { metrics.distance.tourMeters },
-            DataFieldId.BATTERY_LEVEL to { metrics.power.batteryLevelPercentage },
+        private val METRICS_REGISTRY = listOf(
+            MetricSpec("fl_battery_voltage") { metrics.power.batteryVoltage },
+            MetricSpec("fl_battery_current") { metrics.power.batteryCurrent * 1000.0 },
+            MetricSpec("fl_consumer_current") { metrics.power.consumerCurrent * 1000.0 },
+            MetricSpec("fl_speed") { metrics.dynamics.speedMetersPerSecond },
+            MetricSpec("fl_trip_distance") { metrics.distance.tripMeters },
+            MetricSpec("fl_frequency") { metrics.dynamics.frequency },
+            MetricSpec("fl_temperature") { metrics.environment.temperatureCelsius },
+            MetricSpec("fl_generator_gear") { metrics.dynamics.generatorGear },
+            MetricSpec("fl_charge_state") { metrics.power.chargeState.ordinal },
+            MetricSpec("fl_trip_energy") { metrics.energy.tripWattHours },
+            MetricSpec("fl_tour_energy") { metrics.energy.tourWattHours },
+            MetricSpec("fl_dynamo_power") { metrics.power.dynamoPowerWatts },
+            MetricSpec("fl_odometer") { metrics.distance.odometerMeters },
+            MetricSpec("fl_day_distance") { metrics.distance.dayMeters },
+            MetricSpec("fl_tour_distance") { metrics.distance.tourMeters },
+            MetricSpec(DataFieldId.BATTERY_LEVEL) { metrics.power.batteryLevelPercentage },
         )
+
+        private val DEVICE_DATA_TYPES: List<String> =
+            listOf(DataType.Source.SPEED) + METRICS_REGISTRY.map(MetricSpec::dataTypeId)
+    }
+
+    private data class MetricSpec(
+        val typeId: String,
+        val extract: MetricContext.() -> Number?,
+    ) {
+        val dataTypeId: String = DataType.dataTypeId(extension = EXTENSION_ID, typeId = typeId)
     }
 
     private data class MetricContext(
@@ -170,9 +182,7 @@ class ForumsladerKarooAdapter(
     val device: Device = Device(
         extension = EXTENSION_ID,
         uid = "fl-$address",
-        dataTypes = METRICS_REGISTRY.map { (id, _) ->
-            DataType.dataTypeId(extension = EXTENSION_ID, typeId = id)
-        },
+        dataTypes = DEVICE_DATA_TYPES,
         displayName = displayName ?: "Forumslader"
     )
 
@@ -528,27 +538,37 @@ class ForumsladerKarooAdapter(
     private fun emitMetrics(emitter: Emitter<DeviceEvent>, metrics: ForumsladerMetrics) {
         val metricContext = MetricContext(metrics, batteryEstimator.getEstimate())
         METRICS_REGISTRY.asSequence()
-            .mapNotNull { (typeId, extract) ->
-                metricContext.extract()?.let { typeId to it }
-            }
-            .map { (typeId, value) ->
-                val values = if (typeId == DataFieldId.BATTERY_LEVEL) {
-                    buildBatteryDataPointValues(metricContext, value.toDouble())
-                } else {
-                    mapOf(DataType.Field.SINGLE to value.toDouble())
-                }
-                OnDataPoint(
-                    dataPoint = DataPoint(
-                        dataTypeId = DataType.dataTypeId(
-                            extension = EXTENSION_ID,
-                            typeId = typeId
-                        ),
-                        values = values,
-                        sourceId = device.uid
+            .mapNotNull { spec ->
+                spec.extract(metricContext)?.let { value ->
+                    val values = if (spec.typeId == DataFieldId.BATTERY_LEVEL) {
+                        buildBatteryDataPointValues(metricContext, value.toDouble())
+                    } else {
+                        mapOf(DataType.Field.SINGLE to value.toDouble())
+                    }
+                    OnDataPoint(
+                        dataPoint = DataPoint(
+                            dataTypeId = spec.dataTypeId,
+                            values = values,
+                            sourceId = device.uid
+                        )
                     )
-                )
+                }
             }
             .forEach(emitter::onNext)
+        emitNativeSpeedIfEnabled(emitter, metrics)
+    }
+
+    private fun emitNativeSpeedIfEnabled(emitter: Emitter<DeviceEvent>, metrics: ForumsladerMetrics) {
+        if (!sharedPrefs.getBoolean(KEY_EMIT_SPEED_SENSOR, DEFAULT_EMIT_SPEED_SENSOR)) return
+        emitter.onNext(
+            OnDataPoint(
+                dataPoint = DataPoint(
+                    dataTypeId = DataType.Source.SPEED,
+                    values = mapOf(DataType.Field.SPEED to metrics.dynamics.speedMetersPerSecond.toDouble()),
+                    sourceId = device.uid
+                )
+            )
+        )
     }
 
     private fun buildBatteryDataPointValues(context: MetricContext, batteryLevel: Double): Map<String, Double> =

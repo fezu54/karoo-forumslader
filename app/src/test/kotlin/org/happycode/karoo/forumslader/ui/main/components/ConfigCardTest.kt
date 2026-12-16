@@ -113,6 +113,32 @@ class ConfigCardTest {
     }
 
     @Test
+    fun `should update emit speed sensor setting when toggle clicked`() {
+        // given
+        var toggleValue = false
+        renderCard(
+            emitSpeedSensor = false,
+            onEmitSpeedSensorChange = { toggleValue = it }
+        )
+
+        // when
+        composeTestRule.onNodeWithText("Emit as Karoo speed sensor").performClick()
+
+        // then
+        toggleValue shouldBe true
+    }
+
+    @Test
+    fun `should display emit speed sensor description when rendered`() {
+        // given / when
+        renderCard()
+
+        // then
+        composeTestRule.onNodeWithText("Provides hub speed to Karoo & extensions (re-pair once if paired earlier)")
+            .assertIsDisplayed()
+    }
+
+    @Test
     fun `should display uppercase version badge when version is known`() {
         // given / when
         renderCard(versionKey = "v6")
@@ -137,6 +163,8 @@ class ConfigCardTest {
         lockedMacAddress: String? = null,
         autoDisableUsbOnLight: Boolean = false,
         onAutoDisableUsbOnLightChange: (Boolean) -> Unit = {},
+        emitSpeedSensor: Boolean = false,
+        onEmitSpeedSensorChange: (Boolean) -> Unit = {},
         onConfigUpdate: (Int, Int) -> Unit = { _, _ -> },
         onForgetDevice: () -> Unit = {},
     ) {
@@ -149,6 +177,8 @@ class ConfigCardTest {
                     lockedMacAddress = lockedMacAddress,
                     autoDisableUsbOnLight = autoDisableUsbOnLight,
                     onAutoDisableUsbOnLightChange = onAutoDisableUsbOnLightChange,
+                    emitSpeedSensor = emitSpeedSensor,
+                    onEmitSpeedSensorChange = onEmitSpeedSensorChange,
                     onConfigUpdate = onConfigUpdate,
                     onForgetDevice = onForgetDevice,
                 )

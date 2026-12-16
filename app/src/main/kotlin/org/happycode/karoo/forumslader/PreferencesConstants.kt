@@ -12,4 +12,6 @@ object PreferencesConstants {
     const val DEFAULT_HIGH_TEMP_THRESHOLD = 40f
     const val KEY_AUTO_DISABLE_USB_ON_LIGHT = "auto_disable_usb_on_light"
     const val DEFAULT_AUTO_DISABLE_USB_ON_LIGHT = false
+    const val KEY_EMIT_SPEED_SENSOR = "emit_speed_sensor"
+    const val DEFAULT_EMIT_SPEED_SENSOR = false
 }

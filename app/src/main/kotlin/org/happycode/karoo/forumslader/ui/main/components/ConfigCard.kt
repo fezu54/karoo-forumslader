@@ -9,13 +9,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ElectricalServices
 import androidx.compose.material.icons.filled.PedalBike
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UsbOff
 import androidx.compose.material3.Button
@@ -39,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -47,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import org.happycode.karoo.forumslader.PreferencesConstants.DEFAULT_EMIT_SPEED_SENSOR
 import org.happycode.karoo.forumslader.R
 import org.happycode.karoo.forumslader.domain.DynamoPolePreset
 import org.happycode.karoo.forumslader.domain.WheelSizePreset
@@ -59,6 +64,8 @@ fun ConfigCard(
     lockedMacAddress: String?,
     autoDisableUsbOnLight: Boolean = false,
     onAutoDisableUsbOnLightChange: (Boolean) -> Unit = {},
+    emitSpeedSensor: Boolean = DEFAULT_EMIT_SPEED_SENSOR,
+    onEmitSpeedSensorChange: (Boolean) -> Unit = {},
     onConfigUpdate: (wheelsize: Int, poles: Int) -> Unit,
     onForgetDevice: () -> Unit
 ) {
@@ -67,7 +74,9 @@ fun ConfigCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Row(
@@ -128,9 +137,21 @@ fun ConfigCard(
             )
 
             HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-            AutoDisableUsbOnLightToggle(
+            ConfigToggleRow(
+                icon = Icons.Default.UsbOff,
+                label = stringResource(R.string.label_auto_disable_usb_on_light),
+                description = stringResource(R.string.desc_auto_disable_usb_on_light),
                 checked = autoDisableUsbOnLight,
                 onCheckedChange = onAutoDisableUsbOnLightChange
+            )
+
+            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            ConfigToggleRow(
+                icon = Icons.Default.Speed,
+                label = stringResource(R.string.label_emit_speed_sensor),
+                description = stringResource(R.string.desc_emit_speed_sensor),
+                checked = emitSpeedSensor,
+                onCheckedChange = onEmitSpeedSensorChange
             )
 
             if (lockedMacAddress != null) {
@@ -142,7 +163,10 @@ fun ConfigCard(
 }
 
 @Composable
-private fun AutoDisableUsbOnLightToggle(
+private fun ConfigToggleRow(
+    icon: ImageVector,
+    label: String,
+    description: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
@@ -159,7 +183,7 @@ private fun AutoDisableUsbOnLightToggle(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
-            imageVector = Icons.Default.UsbOff,
+            imageVector = icon,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp)
@@ -167,13 +191,13 @@ private fun AutoDisableUsbOnLightToggle(
         Spacer(modifier = Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
             Text(
-                text = stringResource(R.string.label_auto_disable_usb_on_light),
+                text = label,
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                text = stringResource(R.string.desc_auto_disable_usb_on_light),
+                text = description,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
             )

@@ -23,6 +23,8 @@ import io.hammerhead.karooext.models.SystemNotification
 import io.hammerhead.karooext.models.WriteToRecordMesg
 import io.hammerhead.karooext.models.WriteToSessionMesg
 import io.kotest.core.spec.style.ShouldSpec
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.doubles.plusOrMinus
 import io.kotest.matchers.maps.shouldNotBeEmpty
@@ -47,6 +49,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import org.happycode.karoo.forumslader.PreferencesConstants.KEY_AUTO_DISABLE_USB_ON_LIGHT
+import org.happycode.karoo.forumslader.PreferencesConstants.KEY_EMIT_SPEED_SENSOR
 import org.happycode.karoo.forumslader.adapters.ForumsladerDataFieldsAdapter.DataFieldId
 import org.happycode.karoo.forumslader.application.CsvLogger
 import org.happycode.karoo.forumslader.application.ForumsladerStateStore
@@ -123,6 +126,7 @@ class ForumsladerKarooAdapterTest : ShouldSpec({
         every { mockPrefs.getInt("battery_low_threshold", any()) } returns 20
         every { mockPrefs.getFloat("high_temp_threshold", any()) } returns 50f
         every { mockPrefs.getBoolean(KEY_AUTO_DISABLE_USB_ON_LIGHT, any()) } returns false
+        every { mockPrefs.getBoolean(KEY_EMIT_SPEED_SENSOR, any()) } returns false
         every { context.getSharedPreferences(any(), any()) } returns mockPrefs
         every { context.applicationContext } returns context
 
@@ -270,7 +274,7 @@ class ForumsladerKarooAdapterTest : ShouldSpec({
                 expectedType("fl_battery_level") to 85.0
             )
 
-            expected.forEach { (fullId, expectedValue) ->
+            expected.forEach { [fullId, expectedValue] ->
                 val actualValue = dataPoints[fullId].shouldNotBeNull()
                 actualValue shouldBe (expectedValue plusOrMinus abs(expectedValue * 0.01).coerceAtLeast(0.001))
             }
@@ -297,7 +301,7 @@ class ForumsladerKarooAdapterTest : ShouldSpec({
             val dataPoints = capturedEvents.filterIsInstance<OnDataPoint>()
             dataPoints.shouldNotBeEmpty()
             dataPoints.forEach { point ->
-                point.dataPoint.values.forEach { (_, value) ->
+                point.dataPoint.values.forEach { [_, value] ->
                     value.isFinite() shouldBe true
                 }
             }
@@ -1391,6 +1395,153 @@ class ForumsladerKarooAdapterTest : ShouldSpec({
                 )
             }
             BatteryHealthStore.summaryFlow.value.shouldNotBeNull().currentCapacityMah shouldBe 1135
+        }
+    }
+
+    should("advertise native speed source in device data types") {
+        // given / when
+        val forumslader = createAdapter()
+
+        // then
+        forumslader.device.dataTypes shouldContain DataType.Source.SPEED
+        listOf(
+            DataFieldId.BATTERY_LEVEL,
+            DataFieldId.BATTERY_VOLTAGE,
+            DataFieldId.BATTERY_CURRENT,
+            DataFieldId.CONSUMER_CURRENT,
+            DataFieldId.SPEED,
+            DataFieldId.TRIP_DISTANCE,
+            DataFieldId.FREQUENCY,
+            DataFieldId.TEMPERATURE,
+            DataFieldId.GENERATOR_GEAR,
+            DataFieldId.CHARGE_STATE,
+            DataFieldId.TRIP_ENERGY,
+            DataFieldId.TOUR_ENERGY,
+            DataFieldId.DYNAMO_POWER,
+            DataFieldId.ODOMETER,
+            DataFieldId.DAY_DISTANCE,
+            DataFieldId.TOUR_DISTANCE,
+        ).forEach { typeId ->
+            forumslader.device.dataTypes shouldContain DataType.dataTypeId("karoo-forumslader", typeId)
+        }
+    }
+
+    should("not emit native speed source when speed sensor toggle is disabled") {
+        runTest(UnconfinedTestDispatcher()) {
+            // given
+            every { mockPrefs.getBoolean(KEY_EMIT_SPEED_SENSOR, any()) } returns false
+            val forumslader = createAdapter(scope = backgroundScope)
+            forumslader.connect(emitter)
+
+            val eventSlot = mutableListOf<DeviceEvent>()
+            every { emitter.onNext(capture(eventSlot)) } returns Unit
+
+            val fl5 = $$"$FL5,0,3,100,500,500,500,2500,3500,0,0,0,0,1000\n"
+            val expectedSpeed = 100.0 * (2200.0 / 14.0 / 1000.0)
+
+            // when
+            incomingDataFlow.emit(fl5.toByteArray(Charsets.US_ASCII))
+
+            // then
+            val dataPoints = eventSlot.filterIsInstance<OnDataPoint>().map { it.dataPoint }
+            val customSpeedPoint = dataPoints.firstOrNull {
+                it.dataTypeId == DataType.dataTypeId("karoo-forumslader", DataFieldId.SPEED)
+            }.shouldNotBeNull()
+            customSpeedPoint.values[DataType.Field.SINGLE].shouldNotBeNull() shouldBe (expectedSpeed plusOrMinus 0.01)
+            dataPoints.filter { it.dataTypeId == DataType.Source.SPEED }.shouldBeEmpty()
+        }
+    }
+
+    should("emit native speed source in meters per second when speed sensor toggle is enabled") {
+        runTest(UnconfinedTestDispatcher()) {
+            // given
+            every { mockPrefs.getBoolean(KEY_EMIT_SPEED_SENSOR, any()) } returns true
+            val forumslader = createAdapter(scope = backgroundScope)
+            forumslader.connect(emitter)
+
+            val eventSlot = mutableListOf<DeviceEvent>()
+            every { emitter.onNext(capture(eventSlot)) } returns Unit
+
+            val fl5 = $$"$FL5,0,3,100,500,500,500,2500,3500,0,0,0,0,1000\n"
+            val expectedSpeed = 100.0 * (2200.0 / 14.0 / 1000.0)
+
+            // when
+            incomingDataFlow.emit(fl5.toByteArray(Charsets.US_ASCII))
+
+            // then
+            val dataPoints = eventSlot.filterIsInstance<OnDataPoint>().map { it.dataPoint }
+            val nativeSpeedPoint = dataPoints.firstOrNull { it.dataTypeId == DataType.Source.SPEED }.shouldNotBeNull()
+            nativeSpeedPoint.sourceId shouldBe forumslader.device.uid
+            nativeSpeedPoint.values[DataType.Field.SPEED].shouldNotBeNull() shouldBe (expectedSpeed plusOrMinus 0.01)
+
+            val customSpeedPoint = dataPoints.firstOrNull {
+                it.dataTypeId == DataType.dataTypeId("karoo-forumslader", DataFieldId.SPEED)
+            }.shouldNotBeNull()
+            customSpeedPoint.values[DataType.Field.SINGLE].shouldNotBeNull() shouldBe (expectedSpeed plusOrMinus 0.01)
+        }
+    }
+
+    should("emit zero speed on native speed source when stationary and toggle is enabled") {
+        runTest(UnconfinedTestDispatcher()) {
+            // given
+            every { mockPrefs.getBoolean(KEY_EMIT_SPEED_SENSOR, any()) } returns true
+            val forumslader = createAdapter(scope = backgroundScope)
+            forumslader.connect(emitter)
+
+            val eventSlot = mutableListOf<DeviceEvent>()
+            every { emitter.onNext(capture(eventSlot)) } returns Unit
+
+            val fl5Stationary = $$"$FL5,0,0,0,500,500,500,0,0,0,0,0,0,0\n"
+
+            // when
+            incomingDataFlow.emit(fl5Stationary.toByteArray(Charsets.US_ASCII))
+
+            // then
+            val nativeSpeedPoint = eventSlot.filterIsInstance<OnDataPoint>()
+                .map { it.dataPoint }
+                .firstOrNull { it.dataTypeId == DataType.Source.SPEED }
+                .shouldNotBeNull()
+            nativeSpeedPoint.values[DataType.Field.SPEED] shouldBe 0.0
+        }
+    }
+
+    should("start and stop emitting native speed source immediately when toggle changes at runtime") {
+        runTest(UnconfinedTestDispatcher()) {
+            // given
+            var emitSpeedEnabled = false
+            every { mockPrefs.getBoolean(KEY_EMIT_SPEED_SENSOR, any()) } answers { emitSpeedEnabled }
+            val forumslader = createAdapter(scope = backgroundScope)
+            forumslader.connect(emitter)
+
+            val eventSlot = mutableListOf<DeviceEvent>()
+            every { emitter.onNext(capture(eventSlot)) } returns Unit
+
+            val fl5 = $$"$FL5,0,3,100,500,500,500,2500,3500,0,0,0,0,1000\n"
+
+            // when — initially disabled
+            incomingDataFlow.emit(fl5.toByteArray(Charsets.US_ASCII))
+            // then
+            eventSlot.filterIsInstance<OnDataPoint>()
+                .count { it.dataPoint.dataTypeId == DataType.Source.SPEED } shouldBe 0
+
+            // when — enabled at runtime
+            eventSlot.clear()
+            emitSpeedEnabled = true
+            incomingDataFlow.emit(fl5.toByteArray(Charsets.US_ASCII))
+            // then
+            eventSlot.filterIsInstance<OnDataPoint>()
+                .count { it.dataPoint.dataTypeId == DataType.Source.SPEED } shouldBe 1
+
+            // when — disabled again at runtime
+            eventSlot.clear()
+            emitSpeedEnabled = false
+            incomingDataFlow.emit(fl5.toByteArray(Charsets.US_ASCII))
+            // then
+            val finalPoints = eventSlot.filterIsInstance<OnDataPoint>().map { it.dataPoint }
+            finalPoints.filter { it.dataTypeId == DataType.Source.SPEED }.shouldBeEmpty()
+            finalPoints.count {
+                it.dataTypeId == DataType.dataTypeId("karoo-forumslader", DataFieldId.SPEED)
+            } shouldBe 1
         }
     }
 })
