@@ -49,8 +49,8 @@ import org.happycode.karoo.forumslader.domain.ForumsladerAlertManager
 import org.happycode.karoo.forumslader.domain.ForumsladerCommand
 import org.happycode.karoo.forumslader.domain.ForumsladerMetrics
 import org.happycode.karoo.forumslader.domain.HighTemperatureRule
+import org.happycode.karoo.forumslader.domain.LightLoadAction
 import org.happycode.karoo.forumslader.domain.LightLoadDetector
-import org.happycode.karoo.forumslader.domain.LightLoadState
 import org.happycode.karoo.forumslader.domain.RideEnergyAccumulator
 import org.happycode.karoo.forumslader.domain.RideEnergySummary
 import org.happycode.karoo.forumslader.domain.StatusBitmaskRule
@@ -165,8 +165,6 @@ class ForumsladerKarooAdapter(
         repository = healthRepository,
         onSummaryUpdated = BatteryHealthStore::updateSummary
     )
-    private var previousLightState: LightLoadState = LightLoadState.IDLE
-    private var autoDisabledUsbByLight = false
     private var previousRideState: RideState = RideState.Idle
     private var lastProfileFlushMs: Long = 0L
     
@@ -243,8 +241,6 @@ class ForumsladerKarooAdapter(
             parser.resetConfigLoaded()
             lightLoadDetector.reset()
             rideEnergyAccumulator.reset()
-            previousLightState = LightLoadState.IDLE
-            autoDisabledUsbByLight = false
             previousRideState = RideState.Idle
             csvLogger.flush()
             adapterScope.launch {
@@ -275,8 +271,6 @@ class ForumsladerKarooAdapter(
                         parser.resetConfigLoaded()
                         BatteryEstimateStore.clear()
                         lightLoadDetector.reset()
-                        previousLightState = LightLoadState.IDLE
-                        autoDisabledUsbByLight = false
                         currentGradientPct = null
                         totalRouteDistanceMeters = null
                         routeClimbs = emptyList()
@@ -490,40 +484,58 @@ class ForumsladerKarooAdapter(
     }
 
     private fun evaluateLightLoad(metrics: ForumsladerMetrics) {
-        val currentState = lightLoadDetector.onMetrics(metrics)
-        val isNewDetection = currentState == LightLoadState.DETECTED && previousLightState != LightLoadState.DETECTED
         val isAutoDisableEnabled = sharedPrefs.getBoolean(KEY_AUTO_DISABLE_USB_ON_LIGHT, DEFAULT_AUTO_DISABLE_USB_ON_LIGHT)
-
-        if (isNewDetection && isAutoDisableEnabled) {
-            karooSystem.dispatch(
-                InRideAlert(
-                    id = ForumsladerAlert.UsbDisabledByLight.id,
-                    icon = R.drawable.ic_alert,
-                    title = context.getString(R.string.alert_usb_disabled_by_light_title),
-                    detail = resolveAlertDetail(ForumsladerAlert.UsbDisabledByLight),
-                    autoDismissMs = 5000L,
-                    backgroundColor = android.R.color.holo_red_dark,
-                    textColor = android.R.color.white
-                )
-            )
-            CommandBus.sendCommand(ForumsladerCommand.SetConsumerState(enabled = false))
-            autoDisabledUsbByLight = true
-        } else if (previousLightState == LightLoadState.DETECTED && currentState != LightLoadState.DETECTED && autoDisabledUsbByLight) {
-            karooSystem.dispatch(
-                InRideAlert(
-                    id = ForumsladerAlert.UsbEnabledByLight.id,
-                    icon = R.drawable.ic_alert,
-                    title = context.getString(R.string.alert_usb_enabled_by_light_title),
-                    detail = resolveAlertDetail(ForumsladerAlert.UsbEnabledByLight),
-                    autoDismissMs = 5000L,
-                    backgroundColor = android.R.color.holo_green_dark,
-                    textColor = android.R.color.white
-                )
-            )
-            CommandBus.sendCommand(ForumsladerCommand.SetConsumerState(enabled = true))
-            autoDisabledUsbByLight = false
+        val action = if (isAutoDisableEnabled) {
+            lightLoadDetector.onMetrics(metrics)
+        } else {
+            lightLoadDetector.onAutoDisableDisabled()
         }
-        previousLightState = currentState
+        handleLightLoadAction(action)
+    }
+
+    private fun handleLightLoadAction(action: LightLoadAction) {
+        when (action) {
+            LightLoadAction.NONE -> Unit
+            LightLoadAction.START_VERIFICATION -> {
+                CommandBus.sendCommand(ForumsladerCommand.SetConsumerState(enabled = false))
+            }
+            LightLoadAction.CONFIRM_LIGHT_DETECTED -> {
+                dispatchLightAlert(
+                    alert = ForumsladerAlert.UsbDisabledByLight,
+                    titleResId = R.string.alert_usb_disabled_by_light_title,
+                    backgroundColor = android.R.color.holo_red_dark
+                )
+            }
+            LightLoadAction.CANCEL_VERIFICATION -> {
+                CommandBus.sendCommand(ForumsladerCommand.SetConsumerState(enabled = true))
+            }
+            LightLoadAction.LIGHT_CLEARED -> {
+                dispatchLightAlert(
+                    alert = ForumsladerAlert.UsbEnabledByLight,
+                    titleResId = R.string.alert_usb_enabled_by_light_title,
+                    backgroundColor = android.R.color.holo_green_dark
+                )
+                CommandBus.sendCommand(ForumsladerCommand.SetConsumerState(enabled = true))
+            }
+        }
+    }
+
+    private fun dispatchLightAlert(
+        alert: ForumsladerAlert,
+        titleResId: Int,
+        backgroundColor: Int
+    ) {
+        karooSystem.dispatch(
+            InRideAlert(
+                id = alert.id,
+                icon = R.drawable.ic_alert,
+                title = context.getString(titleResId),
+                detail = resolveAlertDetail(alert),
+                autoDismissMs = 5000L,
+                backgroundColor = backgroundColor,
+                textColor = android.R.color.white
+            )
+        )
     }
 
     private fun resolveAlertDetail(alert: ForumsladerAlert): String = when (alert) {
