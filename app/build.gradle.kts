@@ -3,9 +3,11 @@ import org.happycode.karoo.forumslader.build.KarooAppManifestSpec
 import org.happycode.karoo.forumslader.build.KarooManifestJsonSerializer
 import org.happycode.karoo.forumslader.build.KarooManifestVersionNormalizer
 import org.happycode.karoo.forumslader.build.ReleaseNotesFormatter
+import org.happycode.karoo.forumslader.build.ReleaseNotesGenerator
 import org.happycode.karoo.forumslader.build.SnapshotOutputDirectoryResolver
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 plugins {
     alias(libs.plugins.android.application)
@@ -119,6 +121,41 @@ tasks.register("generateFieldScreenshots") {
     description = "Generates high-resolution RemoteViews data field screenshots for documentation."
     group = "documentation"
     dependsOn("testDebugUnitTest")
+}
+
+tasks.register("generateReleaseNotes") {
+    description = "Generates release_notes.md with full details for release commits and titles for others."
+    group = "publishing"
+
+    val previousTag = (project.findProperty("prevTag") as? String) ?: System.getenv("prev_tag")
+    val outputPath = (project.findProperty("outputFile") as? String) ?: "release_notes.md"
+    val rootDir = rootProject.projectDir
+    val targetFile = File(outputPath).let { if (it.isAbsolute) it else rootDir.resolve(outputPath) }
+
+    outputs.upToDateWhen { false }
+    outputs.file(targetFile)
+
+    doLast {
+        val process = ProcessBuilder(ReleaseNotesGenerator.gitLogArgs(previousTag))
+            .directory(rootDir)
+            .redirectErrorStream(true)
+            .start()
+        val output = process.inputStream.bufferedReader().readText()
+        val finished = process.waitFor(30, TimeUnit.SECONDS)
+        if (!finished) {
+            process.destroyForcibly()
+            throw GradleException("git log timed out while generating release notes.")
+        }
+        if (process.exitValue() != 0) {
+            throw GradleException("git log failed (exit ${process.exitValue()}): $output")
+        }
+
+        val commits = ReleaseNotesGenerator.parseGitLog(output)
+        val notes = ReleaseNotesGenerator.generate(commits)
+        targetFile.parentFile?.mkdirs()
+        targetFile.writeText(notes)
+        println("Generated ${targetFile.absolutePath} from ${commits.size} commits")
+    }
 }
 
 tasks.register("generateManifest") {

@@ -142,8 +142,11 @@ jobs:
 
       - name: Generate Release Notes
         if: github.ref == 'refs/heads/main' && env.should_release == 'true'
+        env:
+          USERNAME: ${{ github.actor }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          kotlinc -script .github/scripts/generate_release_notes.kts
+          ./gradlew :app:generateReleaseNotes -PprevTag=${{ env.prev_tag }}
 
       - name: Generate Karoo Store Manifest
         if: github.ref == 'refs/heads/main' && env.should_release == 'true'
