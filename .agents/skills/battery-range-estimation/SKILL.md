@@ -49,8 +49,6 @@ Android/Room imports per `AGENTS.md`):
 2. **12 V Bus Consumer Power (`ConsumerLoadModel`)**:
     - `$FL6` `consumerCurrent` measures total consumer draw at battery bus voltage (`~12 V`, e.g.,
       `~0.8 A ≈ 9.6 W` for a 12 V headlight + taillight via converter), **not** `5 V` USB rail.
-      (Note: `LightLoadDetector` still uses `5 V / 0.90` for its USB-vs-12V heuristic—do not
-      conflate the two.)
     - Fall back to `-batteryCurrent * busVoltage` during `DISCHARGING` if a direct-wired load
       bypasses `consumerCurrent`, and keep negative rate adjustments bounded (`-45%` of `baseRate`)
       so turning off lights/USB cannot clamp `effectiveRate` to `0.15 %/km`.

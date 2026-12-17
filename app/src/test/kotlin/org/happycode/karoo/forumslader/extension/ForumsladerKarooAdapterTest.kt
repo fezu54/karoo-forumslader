@@ -801,11 +801,15 @@ class ForumsladerKarooAdapterTest : ShouldSpec({
         }
     }
 
-    should("dispatch alert and send command when 12V light detected and auto-disable USB setting is enabled") {
+    should("stay silent and send no command when charging USB alone below trigger threshold") {
         runTest(UnconfinedTestDispatcher()) {
             // given
             every { mockPrefs.getBoolean(KEY_AUTO_DISABLE_USB_ON_LIGHT, false) } returns true
-            val detector = LightLoadDetector(debounceDuration = Duration.ZERO)
+            val detector = LightLoadDetector(
+                debounceDuration = Duration.ZERO,
+                verificationDuration = Duration.ZERO,
+                clearDebounceDuration = Duration.ZERO
+            )
             val forumslader = createAdapter(scope = backgroundScope, lightLoadDetector = detector)
             forumslader.connect(emitter)
 
@@ -814,54 +818,30 @@ class ForumsladerKarooAdapterTest : ShouldSpec({
                 CommandBus.commands.collect { dispatchedCommands.add(it) }
             }
 
-            val fld = $$"$FLD,19,,0,50,12.0,-0.5,0.0,-,7,0,0,0,0,1.0\n"
+            // 11.7V * 0.685A ~= 8.0W (Karoo USB only, below 12W trigger)
+            val fl6UsbOnly = $$"$FL6,008001,0,0,3900,3900,3900,-710,685,16,4,20,100\n"
 
             // when
-            incomingDataFlow.emit(fld.toByteArray(Charsets.US_ASCII))
-
-            // then
-            verify {
-                karooSystem.dispatch(match {
-                    it is InRideAlert && it.id == "fl_usb_disabled_by_light"
-                })
-            }
-            dispatchedCommands shouldBe listOf(ForumsladerCommand.SetConsumerState(enabled = false))
-        }
-    }
-
-    should("not dispatch alert or send command when 12V light detected but auto-disable USB setting is disabled") {
-        runTest(UnconfinedTestDispatcher()) {
-            // given
-            every { mockPrefs.getBoolean(KEY_AUTO_DISABLE_USB_ON_LIGHT, false) } returns false
-            val detector = LightLoadDetector(debounceDuration = Duration.ZERO)
-            val forumslader = createAdapter(scope = backgroundScope, lightLoadDetector = detector)
-            forumslader.connect(emitter)
-
-            val dispatchedCommands = mutableListOf<ForumsladerCommand>()
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                CommandBus.commands.collect { dispatchedCommands.add(it) }
-            }
-
-            val fld = $$"$FLD,19,,0,50,12.0,-0.5,0.0,-,7,0,0,0,0,1.0\n"
-
-            // when
-            incomingDataFlow.emit(fld.toByteArray(Charsets.US_ASCII))
+            incomingDataFlow.emit(fl6UsbOnly.toByteArray(Charsets.US_ASCII))
+            incomingDataFlow.emit(fl6UsbOnly.toByteArray(Charsets.US_ASCII))
 
             // then
             verify(exactly = 0) {
-                karooSystem.dispatch(match {
-                    it is InRideAlert && it.id == "fl_usb_disabled_by_light"
-                })
+                karooSystem.dispatch(match { it is InRideAlert })
             }
             dispatchedCommands shouldBe emptyList()
         }
     }
 
-    should("not send command again while 12V light remains detected") {
+    should("disable USB silently on combined load, dispatch red alert once headlight is confirmed, and restore USB with green alert when headlight turns off") {
         runTest(UnconfinedTestDispatcher()) {
             // given
             every { mockPrefs.getBoolean(KEY_AUTO_DISABLE_USB_ON_LIGHT, false) } returns true
-            val detector = LightLoadDetector(debounceDuration = Duration.ZERO)
+            val detector = LightLoadDetector(
+                debounceDuration = Duration.ZERO,
+                verificationDuration = Duration.ZERO,
+                clearDebounceDuration = Duration.ZERO
+            )
             val forumslader = createAdapter(scope = backgroundScope, lightLoadDetector = detector)
             forumslader.connect(emitter)
 
@@ -870,49 +850,37 @@ class ForumsladerKarooAdapterTest : ShouldSpec({
                 CommandBus.commands.collect { dispatchedCommands.add(it) }
             }
 
-            val fld = $$"$FLD,19,,0,50,12.0,-0.5,0.0,-,7,0,0,0,0,1.0\n"
+            // ~17.1W combined -> ~8.7W headlight remaining -> 0W off
+            val fl6Combined = $$"$FL6,008000,0,0,3750,3725,3725,-1576,1524,16,4,20,100\n"
+            val fl6HeadlightOnly = $$"$FL6,008001,0,0,3900,3890,3885,-780,750,16,4,20,100\n"
+            val fl6Off = $$"$FL6,008000,0,0,4000,4000,4000,-4,0,16,4,20,100\n"
 
-            // when
-            incomingDataFlow.emit(fld.toByteArray(Charsets.US_ASCII))
-            incomingDataFlow.emit(fld.toByteArray(Charsets.US_ASCII))
+            // when: 1) combined load starts silent verification
+            incomingDataFlow.emit(fl6Combined.toByteArray(Charsets.US_ASCII))
 
-            // then
+            // then: USB disabled silently, no alert yet
+            dispatchedCommands shouldBe listOf(ForumsladerCommand.SetConsumerState(enabled = false))
+            verify(exactly = 0) {
+                karooSystem.dispatch(match { it is InRideAlert })
+            }
+
+            // when: 2) headlight load remains after cutoff, then stays steady
+            incomingDataFlow.emit(fl6HeadlightOnly.toByteArray(Charsets.US_ASCII))
+            incomingDataFlow.emit(fl6HeadlightOnly.toByteArray(Charsets.US_ASCII))
+
+            // then: single red alert dispatched, no duplicate disable command
             verify(exactly = 1) {
                 karooSystem.dispatch(match {
                     it is InRideAlert && it.id == "fl_usb_disabled_by_light"
                 })
             }
             dispatchedCommands shouldBe listOf(ForumsladerCommand.SetConsumerState(enabled = false))
-        }
-    }
 
-    should("dispatch alert and send enable command when 12V light is turned off after being auto-disabled") {
-        runTest(UnconfinedTestDispatcher()) {
-            // given
-            every { mockPrefs.getBoolean(KEY_AUTO_DISABLE_USB_ON_LIGHT, false) } returns true
-            val detector = LightLoadDetector(debounceDuration = Duration.ZERO)
-            val forumslader = createAdapter(scope = backgroundScope, lightLoadDetector = detector)
-            forumslader.connect(emitter)
+            // when: 3) headlight turns off
+            incomingDataFlow.emit(fl6Off.toByteArray(Charsets.US_ASCII))
 
-            val dispatchedCommands = mutableListOf<ForumsladerCommand>()
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                CommandBus.commands.collect { dispatchedCommands.add(it) }
-            }
-
-            val fldLightOn = $$"$FLD,19,,0,50,12.0,-0.5,0.0,-,7,0,0,0,0,1.0\n"
-            val fldLightOff = $$"$FLD,19,,0,50,12.0,0.0,0.0,-,7,0,0,0,0,1.0\n"
-
-            // when
-            incomingDataFlow.emit(fldLightOn.toByteArray(Charsets.US_ASCII))
-            incomingDataFlow.emit(fldLightOff.toByteArray(Charsets.US_ASCII))
-
-            // then
-            verify {
-                karooSystem.dispatch(match {
-                    it is InRideAlert && it.id == "fl_usb_disabled_by_light"
-                })
-            }
-            verify {
+            // then: green alert dispatched and USB re-enabled
+            verify(exactly = 1) {
                 karooSystem.dispatch(match {
                     it is InRideAlert && it.id == "fl_usb_enabled_by_light"
                 })
@@ -924,11 +892,15 @@ class ForumsladerKarooAdapterTest : ShouldSpec({
         }
     }
 
-    should("not send enable command when 12V light turns off if auto-disable was disabled") {
+    should("recover silently without alerts when high-draw USB load drops to zero during verification") {
         runTest(UnconfinedTestDispatcher()) {
             // given
-            every { mockPrefs.getBoolean(KEY_AUTO_DISABLE_USB_ON_LIGHT, false) } returns false
-            val detector = LightLoadDetector(debounceDuration = Duration.ZERO)
+            every { mockPrefs.getBoolean(KEY_AUTO_DISABLE_USB_ON_LIGHT, false) } returns true
+            val detector = LightLoadDetector(
+                debounceDuration = Duration.ZERO,
+                verificationDuration = Duration.ZERO,
+                clearDebounceDuration = Duration.ZERO
+            )
             val forumslader = createAdapter(scope = backgroundScope, lightLoadDetector = detector)
             forumslader.connect(emitter)
 
@@ -937,12 +909,50 @@ class ForumsladerKarooAdapterTest : ShouldSpec({
                 CommandBus.commands.collect { dispatchedCommands.add(it) }
             }
 
-            val fldLightOn = $$"$FLD,19,,0,50,12.0,-0.5,0.0,-,7,0,0,0,0,1.0\n"
-            val fldLightOff = $$"$FLD,19,,0,50,12.0,0.0,0.0,-,7,0,0,0,0,1.0\n"
+            // 12.0V * 1.25A = 15W USB-only load, followed by 0W after cutoff
+            val fl6HighUsb = $$"$FL6,008001,0,0,4000,4000,4000,-1300,1250,16,4,20,100\n"
+            val fl6Off = $$"$FL6,008000,0,0,4000,4000,4000,-4,0,16,4,20,100\n"
 
             // when
-            incomingDataFlow.emit(fldLightOn.toByteArray(Charsets.US_ASCII))
-            incomingDataFlow.emit(fldLightOff.toByteArray(Charsets.US_ASCII))
+            incomingDataFlow.emit(fl6HighUsb.toByteArray(Charsets.US_ASCII))
+            incomingDataFlow.emit(fl6Off.toByteArray(Charsets.US_ASCII))
+
+            // then: USB disabled then restored silently with zero alerts
+            verify(exactly = 0) {
+                karooSystem.dispatch(match {
+                    it is InRideAlert && (it.id == "fl_usb_disabled_by_light" || it.id == "fl_usb_enabled_by_light")
+                })
+            }
+            dispatchedCommands shouldBe listOf(
+                ForumsladerCommand.SetConsumerState(enabled = false),
+                ForumsladerCommand.SetConsumerState(enabled = true)
+            )
+        }
+    }
+
+    should("not send commands or alerts when auto-disable USB setting is disabled") {
+        runTest(UnconfinedTestDispatcher()) {
+            // given
+            every { mockPrefs.getBoolean(KEY_AUTO_DISABLE_USB_ON_LIGHT, false) } returns false
+            val detector = LightLoadDetector(
+                debounceDuration = Duration.ZERO,
+                verificationDuration = Duration.ZERO,
+                clearDebounceDuration = Duration.ZERO
+            )
+            val forumslader = createAdapter(scope = backgroundScope, lightLoadDetector = detector)
+            forumslader.connect(emitter)
+
+            val dispatchedCommands = mutableListOf<ForumsladerCommand>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                CommandBus.commands.collect { dispatchedCommands.add(it) }
+            }
+
+            val fl6Combined = $$"$FL6,008000,0,0,3750,3725,3725,-1576,1524,16,4,20,100\n"
+            val fl6HeadlightOnly = $$"$FL6,008001,0,0,3900,3890,3885,-780,750,16,4,20,100\n"
+
+            // when
+            incomingDataFlow.emit(fl6Combined.toByteArray(Charsets.US_ASCII))
+            incomingDataFlow.emit(fl6HeadlightOnly.toByteArray(Charsets.US_ASCII))
 
             // then
             verify(exactly = 0) {
@@ -954,11 +964,52 @@ class ForumsladerKarooAdapterTest : ShouldSpec({
         }
     }
 
-    should("reset auto-disabled flag on disconnect so light turn off does not trigger enable command") {
+    should("restore USB silently without alerts if auto-disable setting is turned off during verification") {
         runTest(UnconfinedTestDispatcher()) {
             // given
             every { mockPrefs.getBoolean(KEY_AUTO_DISABLE_USB_ON_LIGHT, false) } returns true
-            val detector = LightLoadDetector(debounceDuration = Duration.ZERO)
+            val detector = LightLoadDetector(
+                debounceDuration = Duration.ZERO,
+                verificationDuration = Duration.ZERO,
+                clearDebounceDuration = Duration.ZERO
+            )
+            val forumslader = createAdapter(scope = backgroundScope, lightLoadDetector = detector)
+            forumslader.connect(emitter)
+
+            val dispatchedCommands = mutableListOf<ForumsladerCommand>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                CommandBus.commands.collect { dispatchedCommands.add(it) }
+            }
+
+            val fl6Combined = $$"$FL6,008000,0,0,3750,3725,3725,-1576,1524,16,4,20,100\n"
+            incomingDataFlow.emit(fl6Combined.toByteArray(Charsets.US_ASCII))
+
+            // when: user turns off auto-disable setting while verification is active
+            every { mockPrefs.getBoolean(KEY_AUTO_DISABLE_USB_ON_LIGHT, false) } returns false
+            incomingDataFlow.emit(fl6Combined.toByteArray(Charsets.US_ASCII))
+
+            // then: USB is silently restored and no alerts are dispatched
+            verify(exactly = 0) {
+                karooSystem.dispatch(match {
+                    it is InRideAlert && (it.id == "fl_usb_disabled_by_light" || it.id == "fl_usb_enabled_by_light")
+                })
+            }
+            dispatchedCommands shouldBe listOf(
+                ForumsladerCommand.SetConsumerState(enabled = false),
+                ForumsladerCommand.SetConsumerState(enabled = true)
+            )
+        }
+    }
+
+    should("reset detector on disconnect so post-disconnect zero load does not trigger enable command or alert") {
+        runTest(UnconfinedTestDispatcher()) {
+            // given
+            every { mockPrefs.getBoolean(KEY_AUTO_DISABLE_USB_ON_LIGHT, false) } returns true
+            val detector = LightLoadDetector(
+                debounceDuration = Duration.ZERO,
+                verificationDuration = Duration.ZERO,
+                clearDebounceDuration = Duration.ZERO
+            )
             val forumslader = createAdapter(scope = backgroundScope, lightLoadDetector = detector)
             forumslader.connect(emitter)
 
@@ -968,13 +1019,15 @@ class ForumsladerKarooAdapterTest : ShouldSpec({
             }
 
             connectionStateFlow.value = ConnectionStatus.CONNECTED
-            val fldLightOn = $$"$FLD,19,,0,50,12.0,-0.5,0.0,-,7,0,0,0,0,1.0\n"
-            incomingDataFlow.emit(fldLightOn.toByteArray(Charsets.US_ASCII))
+            val fl6Combined = $$"$FL6,008000,0,0,3750,3725,3725,-1576,1524,16,4,20,100\n"
+            val fl6HeadlightOnly = $$"$FL6,008001,0,0,3900,3890,3885,-780,750,16,4,20,100\n"
+            incomingDataFlow.emit(fl6Combined.toByteArray(Charsets.US_ASCII))
+            incomingDataFlow.emit(fl6HeadlightOnly.toByteArray(Charsets.US_ASCII))
 
             // when
             connectionStateFlow.value = ConnectionStatus.DISCONNECTED
-            val fldLightOff = $$"$FLD,19,,0,50,12.0,0.0,0.0,-,7,0,0,0,0,1.0\n"
-            incomingDataFlow.emit(fldLightOff.toByteArray(Charsets.US_ASCII))
+            val fl6Off = $$"$FL6,008000,0,0,4000,4000,4000,-4,0,16,4,20,100\n"
+            incomingDataFlow.emit(fl6Off.toByteArray(Charsets.US_ASCII))
 
             // then
             verify(exactly = 0) {

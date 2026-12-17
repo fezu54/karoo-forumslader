@@ -40,166 +40,234 @@ class LightLoadDetectorTest : ShouldSpec({
         )
     )
 
-    should("detect 12V light when battery discharge increases without consumer current increase") {
+    should("stay idle when charging Karoo over USB alone at standstill") {
         // given
         val detector = LightLoadDetector()
-        val initialMetrics = createMetrics(batteryCurrent = 0.0f, consumerCurrent = 0.0f)
-        val lightOnMetrics = createMetrics(batteryCurrent = -0.5f, consumerCurrent = 0.0f)
+        val karooUsbStandstill = createMetrics(
+            batteryVoltage = 11.65f,
+            batteryCurrent = -0.71f,
+            consumerCurrent = 0.685f,
+            dynamoPowerWatts = 0.0f
+        )
 
         // when & then
-        detector.onMetrics(initialMetrics, currentTime = Duration.ZERO) shouldBe LightLoadState.IDLE
+        detector.onMetrics(karooUsbStandstill, currentTime = Duration.ZERO) shouldBe LightLoadAction.NONE
+        detector.onMetrics(karooUsbStandstill, currentTime = 3.seconds) shouldBe LightLoadAction.NONE
+        detector.onMetrics(karooUsbStandstill, currentTime = 10.seconds) shouldBe LightLoadAction.NONE
+        detector.state shouldBe LightLoadState.IDLE
+    }
 
-        // Light turned on -> suspected
-        detector.onMetrics(lightOnMetrics, currentTime = 1.seconds) shouldBe LightLoadState.SUSPECTED
-        detector.onMetrics(lightOnMetrics, currentTime = 2.seconds) shouldBe LightLoadState.SUSPECTED
-        detector.onMetrics(lightOnMetrics, currentTime = 3.seconds) shouldBe LightLoadState.SUSPECTED
+    should("stay idle when charging Karoo over USB alone while riding with active dynamo power") {
+        // given
+        val detector = LightLoadDetector()
+        val karooUsbRiding = createMetrics(
+            batteryVoltage = 12.4f,
+            batteryCurrent = 0.20f,
+            consumerCurrent = 0.65f,
+            dynamoPowerWatts = 10.5f
+        )
 
-        // Sustained for >= 3s (from 1s to 4s) -> detected
-        detector.onMetrics(lightOnMetrics, currentTime = 4.seconds) shouldBe LightLoadState.DETECTED
+        // when & then
+        detector.onMetrics(karooUsbRiding, currentTime = Duration.ZERO) shouldBe LightLoadAction.NONE
+        detector.onMetrics(karooUsbRiding, currentTime = 5.seconds) shouldBe LightLoadAction.NONE
+        detector.state shouldBe LightLoadState.IDLE
+    }
+
+    should("stay idle when headlight alone is active without USB load") {
+        // given
+        val detector = LightLoadDetector()
+        val headlightOnly = createMetrics(
+            batteryVoltage = 11.65f,
+            batteryCurrent = -0.788f,
+            consumerCurrent = 0.76f
+        )
+
+        // when & then
+        detector.onMetrics(headlightOnly, currentTime = Duration.ZERO) shouldBe LightLoadAction.NONE
+        detector.onMetrics(headlightOnly, currentTime = 5.seconds) shouldBe LightLoadAction.NONE
+        detector.state shouldBe LightLoadState.IDLE
+    }
+
+    should("start silent verification and confirm light when combined load sustains and headlight remains after USB cutoff") {
+        // given
+        val detector = LightLoadDetector()
+        val combinedLoad = createMetrics(batteryVoltage = 11.2f, batteryCurrent = -1.57f, consumerCurrent = 1.52f)
+        val headlightRemaining = createMetrics(batteryVoltage = 11.65f, batteryCurrent = -0.78f, consumerCurrent = 0.75f)
+
+        // when & then: sustained combined load >= 12W for 3s triggers silent verification
+        detector.onMetrics(combinedLoad, currentTime = Duration.ZERO) shouldBe LightLoadAction.NONE
+        detector.state shouldBe LightLoadState.SUSPECTED
+        detector.onMetrics(combinedLoad, currentTime = 2.seconds) shouldBe LightLoadAction.NONE
+        detector.state shouldBe LightLoadState.SUSPECTED
+        detector.onMetrics(combinedLoad, currentTime = 3.seconds) shouldBe LightLoadAction.START_VERIFICATION
+        detector.state shouldBe LightLoadState.VERIFYING
+
+        // during 3s verification window, stays VERIFYING without action
+        detector.onMetrics(headlightRemaining, currentTime = 4.seconds) shouldBe LightLoadAction.NONE
+        detector.state shouldBe LightLoadState.VERIFYING
+        detector.onMetrics(headlightRemaining, currentTime = 5.seconds) shouldBe LightLoadAction.NONE
+        detector.state shouldBe LightLoadState.VERIFYING
+
+        // after 3s verification with ~8.7W (>= 4W) remaining -> confirms light detected
+        detector.onMetrics(headlightRemaining, currentTime = 6.seconds) shouldBe LightLoadAction.CONFIRM_LIGHT_DETECTED
         detector.state shouldBe LightLoadState.DETECTED
     }
 
-    should("not detect 12V light when phone is plugged in mid-ride") {
+    should("clear detection and restore USB only after headlight stays off for clear debounce duration") {
         // given
         val detector = LightLoadDetector()
-        val baselineMetrics = createMetrics(batteryVoltage = 12.0f, batteryCurrent = 0.0f, consumerCurrent = 0.0f)
-        detector.onMetrics(baselineMetrics, currentTime = Duration.ZERO) shouldBe LightLoadState.IDLE
+        val combinedLoad = createMetrics(batteryVoltage = 11.2f, consumerCurrent = 1.52f)
+        val headlightOnly = createMetrics(batteryVoltage = 11.65f, consumerCurrent = 0.75f)
+        val noLoad = createMetrics(batteryVoltage = 12.0f, consumerCurrent = 0.0f)
 
-        // Phone plugged in: consumer current increases from 0.0A to 1.5A
-        // Buck efficiency ~0.9, 5V * 1.5A / (12V * 0.9) = 0.694A discharge from battery
-        val phonePluggedInMetrics = createMetrics(
-            batteryVoltage = 12.0f,
-            batteryCurrent = -0.694f,
-            consumerCurrent = 1.5f
-        )
+        detector.onMetrics(combinedLoad, currentTime = Duration.ZERO)
+        detector.onMetrics(combinedLoad, currentTime = 3.seconds)
+        detector.onMetrics(headlightOnly, currentTime = 6.seconds) shouldBe LightLoadAction.CONFIRM_LIGHT_DETECTED
+
+        // when: brief 2s dip to 0W recovers back to headlight load
+        detector.onMetrics(noLoad, currentTime = 7.seconds) shouldBe LightLoadAction.NONE
+        detector.onMetrics(noLoad, currentTime = 8.seconds) shouldBe LightLoadAction.NONE
+        detector.onMetrics(headlightOnly, currentTime = 9.seconds) shouldBe LightLoadAction.NONE
+        detector.state shouldBe LightLoadState.DETECTED
+
+        // and when: headlight stays off (< 2W) for 3 seconds (10s -> 13s)
+        detector.onMetrics(noLoad, currentTime = 10.seconds) shouldBe LightLoadAction.NONE
+        detector.onMetrics(noLoad, currentTime = 12.seconds) shouldBe LightLoadAction.NONE
+        val clearedAction = detector.onMetrics(noLoad, currentTime = 13.seconds)
+
+        // then
+        clearedAction shouldBe LightLoadAction.LIGHT_CLEARED
+        detector.state shouldBe LightLoadState.IDLE
+    }
+
+    should("recover silently without alerts and suppress re-probing when high-draw USB device has no headlight") {
+        // given: 15W fast-charging phone on USB with no headlight
+        val detector = LightLoadDetector()
+        val phoneOnly = createMetrics(batteryVoltage = 12.0f, consumerCurrent = 1.25f)
+        val noLoad = createMetrics(batteryVoltage = 12.0f, consumerCurrent = 0.0f)
+        val phonePlusHeadlight = createMetrics(batteryVoltage = 12.0f, consumerCurrent = 2.0f)
+        val headlightRemaining = createMetrics(batteryVoltage = 11.65f, consumerCurrent = 0.75f)
+
+        // when: 15W triggers verification at 3s, then drops to 0W after USB cutoff
+        detector.onMetrics(phoneOnly, currentTime = Duration.ZERO) shouldBe LightLoadAction.NONE
+        detector.onMetrics(phoneOnly, currentTime = 3.seconds) shouldBe LightLoadAction.START_VERIFICATION
+        val cancelAction = detector.onMetrics(noLoad, currentTime = 6.seconds)
+
+        // then: cancels silently and suppresses re-probing at 15W (< 19W)
+        cancelAction shouldBe LightLoadAction.CANCEL_VERIFICATION
+        detector.state shouldBe LightLoadState.IDLE
+
+        detector.onMetrics(phoneOnly, currentTime = 7.seconds) shouldBe LightLoadAction.NONE
+        detector.onMetrics(phoneOnly, currentTime = 12.seconds) shouldBe LightLoadAction.NONE
+        detector.state shouldBe LightLoadState.IDLE
+
+        // when: headlight turns on in addition to 15W phone (24W >= 19W)
+        detector.onMetrics(phonePlusHeadlight, currentTime = 13.seconds) shouldBe LightLoadAction.NONE
+        detector.state shouldBe LightLoadState.SUSPECTED
+        detector.onMetrics(phonePlusHeadlight, currentTime = 16.seconds) shouldBe LightLoadAction.START_VERIFICATION
+        detector.onMetrics(headlightRemaining, currentTime = 19.seconds) shouldBe LightLoadAction.CONFIRM_LIGHT_DETECTED
+        detector.state shouldBe LightLoadState.DETECTED
+    }
+
+    should("reset false-alarm suppression threshold once USB device is unplugged") {
+        // given: 15W false alarm raises suppression threshold to 19W
+        val detector = LightLoadDetector()
+        val phoneOnly = createMetrics(batteryVoltage = 12.0f, consumerCurrent = 1.25f)
+        val noLoad = createMetrics(batteryVoltage = 12.0f, consumerCurrent = 0.0f)
+        val newLoad = createMetrics(batteryVoltage = 12.0f, consumerCurrent = 1.17f) // ~14W
+
+        detector.onMetrics(phoneOnly, currentTime = Duration.ZERO)
+        detector.onMetrics(phoneOnly, currentTime = 3.seconds) shouldBe LightLoadAction.START_VERIFICATION
+        detector.onMetrics(noLoad, currentTime = 6.seconds) shouldBe LightLoadAction.CANCEL_VERIFICATION
+        detector.onMetrics(phoneOnly, currentTime = 7.seconds) shouldBe LightLoadAction.NONE
+
+        // when: USB device is unplugged (< 2W sustained for 3s: 8s -> 11s)
+        detector.onMetrics(noLoad, currentTime = 8.seconds) shouldBe LightLoadAction.NONE
+        detector.onMetrics(noLoad, currentTime = 11.seconds) shouldBe LightLoadAction.NONE
+
+        // then: default 12W trigger threshold is restored so 14W triggers verification again
+        detector.onMetrics(newLoad, currentTime = 12.seconds) shouldBe LightLoadAction.NONE
+        detector.state shouldBe LightLoadState.SUSPECTED
+        detector.onMetrics(newLoad, currentTime = 15.seconds) shouldBe LightLoadAction.START_VERIFICATION
+        detector.state shouldBe LightLoadState.VERIFYING
+    }
+
+    should("ignore transient consumer power spikes shorter than debounce duration") {
+        // given
+        val detector = LightLoadDetector()
+        val baseline = createMetrics(batteryVoltage = 12.0f, consumerCurrent = 0.5f) // 6W
+        val spike = createMetrics(batteryVoltage = 12.0f, consumerCurrent = 1.4f) // 16.8W
+
+        // when
+        detector.onMetrics(baseline, currentTime = Duration.ZERO) shouldBe LightLoadAction.NONE
+        detector.onMetrics(spike, currentTime = 1.seconds) shouldBe LightLoadAction.NONE
+        detector.onMetrics(spike, currentTime = 3.seconds) shouldBe LightLoadAction.NONE
+        val recovered = detector.onMetrics(baseline, currentTime = 3.5.seconds)
+
+        // then
+        recovered shouldBe LightLoadAction.NONE
+        detector.onMetrics(baseline, currentTime = 6.seconds) shouldBe LightLoadAction.NONE
+        detector.state shouldBe LightLoadState.IDLE
+    }
+
+    should("handle zero voltage and non-positive consumer current safely") {
+        // given
+        val detector = LightLoadDetector()
+        val zeroVolt = createMetrics(batteryVoltage = 0.0f, consumerCurrent = 1.5f)
+        val negativeCurrent = createMetrics(batteryVoltage = 12.0f, consumerCurrent = -0.5f)
 
         // when & then
-        detector.onMetrics(phonePluggedInMetrics, currentTime = 1.seconds) shouldBe LightLoadState.IDLE
-        detector.onMetrics(phonePluggedInMetrics, currentTime = 3.seconds) shouldBe LightLoadState.IDLE
-        detector.onMetrics(phonePluggedInMetrics, currentTime = 6.seconds) shouldBe LightLoadState.IDLE
+        detector.calculateConsumerPowerWatts(zeroVolt) shouldBe 0.0f
+        detector.calculateConsumerPowerWatts(negativeCurrent) shouldBe 0.0f
+        detector.onMetrics(zeroVolt, currentTime = 1.seconds) shouldBe LightLoadAction.NONE
+        detector.onMetrics(negativeCurrent, currentTime = 2.seconds) shouldBe LightLoadAction.NONE
         detector.state shouldBe LightLoadState.IDLE
     }
 
-    should("ignore transient current spikes under 3 seconds") {
+    should("return cancel verification when auto-disable is turned off during active verification and none otherwise") {
         // given
         val detector = LightLoadDetector()
-        val baseline = createMetrics(batteryCurrent = 0.0f)
-        val spike = createMetrics(batteryCurrent = -0.5f)
+        val combinedLoad = createMetrics(batteryVoltage = 11.2f, consumerCurrent = 1.52f)
+        val headlightOnly = createMetrics(batteryVoltage = 11.65f, consumerCurrent = 0.75f)
 
-        // when
-        detector.onMetrics(baseline, currentTime = Duration.ZERO) shouldBe LightLoadState.IDLE
-        detector.onMetrics(spike, currentTime = 1.seconds) shouldBe LightLoadState.SUSPECTED
-        detector.onMetrics(spike, currentTime = 2.seconds) shouldBe LightLoadState.SUSPECTED
-        // Spike ends before 3s debounce duration
-        val recovered = detector.onMetrics(baseline, currentTime = 3.seconds)
+        // IDLE -> NONE
+        detector.onAutoDisableDisabled() shouldBe LightLoadAction.NONE
+        detector.state shouldBe LightLoadState.IDLE
 
-        // then
-        recovered shouldBe LightLoadState.IDLE
-        detector.onMetrics(baseline, currentTime = 5.seconds) shouldBe LightLoadState.IDLE
+        // VERIFYING -> CANCEL_VERIFICATION
+        detector.onMetrics(combinedLoad, currentTime = Duration.ZERO)
+        detector.onMetrics(combinedLoad, currentTime = 3.seconds) shouldBe LightLoadAction.START_VERIFICATION
+        detector.onAutoDisableDisabled() shouldBe LightLoadAction.CANCEL_VERIFICATION
+        detector.state shouldBe LightLoadState.IDLE
+
+        // DETECTED -> NONE
+        detector.onMetrics(combinedLoad, currentTime = 10.seconds)
+        detector.onMetrics(combinedLoad, currentTime = 13.seconds)
+        detector.onMetrics(headlightOnly, currentTime = 16.seconds) shouldBe LightLoadAction.CONFIRM_LIGHT_DETECTED
+        detector.onAutoDisableDisabled() shouldBe LightLoadAction.NONE
         detector.state shouldBe LightLoadState.IDLE
     }
 
-    should("reset detection when light is switched off") {
-        // given
+    should("reset state and suppression threshold when reset is called") {
+        // given: raised suppression threshold + active DETECTED state
         val detector = LightLoadDetector()
-        val lightOn = createMetrics(batteryCurrent = -0.5f)
-        val lightOff = createMetrics(batteryCurrent = 0.0f)
+        val phoneOnly = createMetrics(batteryVoltage = 12.0f, consumerCurrent = 1.25f)
+        val noLoad = createMetrics(batteryVoltage = 12.0f, consumerCurrent = 0.0f)
+        val combinedLoad = createMetrics(batteryVoltage = 12.0f, consumerCurrent = 2.0f)
+        val moderateCombined = createMetrics(batteryVoltage = 12.0f, consumerCurrent = 1.17f) // 14W
 
-        detector.onMetrics(lightOn, currentTime = 1.seconds) shouldBe LightLoadState.SUSPECTED
-        detector.onMetrics(lightOn, currentTime = 4.seconds) shouldBe LightLoadState.DETECTED
-
-        // when
-        val afterSwitchOff = detector.onMetrics(lightOff, currentTime = 5.seconds)
-
-        // then
-        afterSwitchOff shouldBe LightLoadState.IDLE
-        detector.state shouldBe LightLoadState.IDLE
-    }
-
-    should("suppress detection during 5 second USB plug-in grace period") {
-        // given
-        val detector = LightLoadDetector()
-        val initial = createMetrics(consumerCurrent = 0.0f, batteryCurrent = 0.0f)
-        detector.onMetrics(initial, currentTime = Duration.ZERO)
-
-        // Step-change in consumer current triggers grace period
-        val plugIn = createMetrics(consumerCurrent = 0.5f, batteryCurrent = -0.8f)
-        detector.onMetrics(plugIn, currentTime = 1.seconds) shouldBe LightLoadState.IDLE
-
-        // when - within 5 seconds grace period (until 6s)
-        detector.onMetrics(plugIn, currentTime = 3.seconds) shouldBe LightLoadState.IDLE
-        detector.onMetrics(plugIn, currentTime = 5.seconds) shouldBe LightLoadState.IDLE
-
-        // then - after grace period expired (at 6.1s), now can enter SUSPECTED
-        detector.onMetrics(plugIn, currentTime = 7.seconds) shouldBe LightLoadState.SUSPECTED
-    }
-
-    should("account for dynamo power when calculating unaccounted load") {
-        // given
-        val detector = LightLoadDetector()
-        // 12V battery, dynamo generates 6W (0.5A at 12V).
-        // Headlight draws 0.8A, so net battery current is -0.3A (0.5A dynamo - 0.8A headlight).
-        val metricsWithDynamo = createMetrics(
-            batteryVoltage = 12.0f,
-            batteryCurrent = -0.3f,
-            consumerCurrent = 0.0f,
-            dynamoPowerWatts = 6.0f
-        )
-
-        // when
-        val unaccountedLoad = detector.calculateUnaccountedLoad(metricsWithDynamo)
-
-        // then: -(-0.3) - 0 + (6 / 12) = 0.3 + 0.5 = 0.8A
-        unaccountedLoad shouldBe 0.8f
-    }
-
-    should("handle zero battery voltage safely without throwing") {
-        // given
-        val detector = LightLoadDetector()
-        val zeroVoltMetrics = createMetrics(batteryVoltage = 0.0f, batteryCurrent = -0.5f)
-
-        // when
-        val load = detector.calculateUnaccountedLoad(zeroVoltMetrics)
-        val state = detector.onMetrics(zeroVoltMetrics, currentTime = 1.seconds)
-
-        // then
-        load shouldBe 0.0f
-        state shouldBe LightLoadState.IDLE
-    }
-
-    should("maintain detected state under minor load fluctuation due to hysteresis") {
-        // given
-        val detector = LightLoadDetector()
-        val lightOnMetrics = createMetrics(batteryCurrent = -0.5f)
-        detector.onMetrics(lightOnMetrics, currentTime = 1.seconds)
-        detector.onMetrics(lightOnMetrics, currentTime = 4.seconds) shouldBe LightLoadState.DETECTED
-
-        // when: load dips below detection threshold (0.35A) to 0.25A, but remains above clear threshold (0.20A)
-        val dipMetrics = createMetrics(batteryCurrent = -0.25f)
-        val stateDuringDip = detector.onMetrics(dipMetrics, currentTime = 5.seconds)
-
-        // then
-        stateDuringDip shouldBe LightLoadState.DETECTED
-
-        // when: load drops below clear threshold (0.20A) to 0.10A
-        val clearedMetrics = createMetrics(batteryCurrent = -0.10f)
-        val stateAfterClear = detector.onMetrics(clearedMetrics, currentTime = 6.seconds)
-
-        // then
-        stateAfterClear shouldBe LightLoadState.IDLE
-    }
-
-    should("reset state when reset is called") {
-        // given
-        val detector = LightLoadDetector()
-        val lightOn = createMetrics(batteryCurrent = -0.5f)
-        detector.onMetrics(lightOn, currentTime = 1.seconds)
-        detector.onMetrics(lightOn, currentTime = 4.seconds) shouldBe LightLoadState.DETECTED
+        detector.onMetrics(phoneOnly, currentTime = Duration.ZERO)
+        detector.onMetrics(phoneOnly, currentTime = 3.seconds)
+        detector.onMetrics(noLoad, currentTime = 6.seconds) shouldBe LightLoadAction.CANCEL_VERIFICATION
+        detector.onMetrics(combinedLoad, currentTime = 7.seconds)
+        detector.onMetrics(combinedLoad, currentTime = 10.seconds) shouldBe LightLoadAction.START_VERIFICATION
 
         // when
         detector.reset()
 
         // then
         detector.state shouldBe LightLoadState.IDLE
+        detector.onMetrics(moderateCombined, currentTime = 11.seconds) shouldBe LightLoadAction.NONE
+        detector.state shouldBe LightLoadState.SUSPECTED
     }
 })
